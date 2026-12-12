@@ -42,6 +42,21 @@ jobs:
         run: flutter pub get
       - name: Run widget tests
         run: flutter test
+      - name: Configure Maven Central mirror
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/prakash-central.gradle" <<'GRADLE'
+          def centralMirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          gradle.beforeSettings { settings ->
+              settings.pluginManagement.repositories.maven { url = uri(centralMirror) }
+              settings.pluginManagement.repositories.gradlePluginPortal()
+              settings.dependencyResolutionManagement.repositories.maven { url = uri(centralMirror) }
+          }
+          gradle.beforeProject { project ->
+              project.buildscript.repositories.maven { url = uri(centralMirror) }
+              project.repositories.maven { url = uri(centralMirror) }
+          }
+          GRADLE
       - name: Build APK
         run: flutter build apk --release --dart-define-from-file=.env
       - name: Upload APK
