@@ -34,6 +34,11 @@ class MainActivity : FlutterActivity(), PaymentResultWithDataListener {
                     "request" -> requestMicrophone(result)
                     "start" -> startRecording(result)
                     "stop" -> stopRecording(result)
+                    "amplitude" -> result.success(runCatching { recorder?.maxAmplitude ?: 0 }.getOrDefault(0))
+                    "cancel" -> {
+                        releaseRecording()
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }

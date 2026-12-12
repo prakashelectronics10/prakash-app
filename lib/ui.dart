@@ -1,7 +1,6 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
-import 'package:lottie/lottie.dart';
 
 import 'data.dart';
 
@@ -37,8 +36,8 @@ class NetworkPicture extends StatelessWidget {
       width: double.infinity,
       height: double.infinity,
       fit: fit,
-      loadingBuilder: (context, child, progress) =>
-          progress == null ? child : placeholder(Icons.image_outlined),
+      frameBuilder: (context, child, frame, synchronous) =>
+          synchronous || frame != null ? child : const Skeleton(radius: 0),
       errorBuilder: (context, error, trace) =>
           placeholder(Icons.broken_image_outlined),
     );
@@ -46,9 +45,15 @@ class NetworkPicture extends StatelessWidget {
 }
 
 class Glass extends StatelessWidget {
-  const Glass({super.key, required this.child, this.radius = 30});
+  const Glass({
+    super.key,
+    required this.child,
+    this.radius = 30,
+    this.floating = false,
+  });
   final Widget child;
   final double radius;
+  final bool floating;
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
@@ -57,7 +62,7 @@ class Glass extends StatelessWidget {
         borderRadius: BorderRadius.circular(radius),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withAlpha(dark ? 70 : 24),
+            color: (dark ? Colors.black : navy).withAlpha(dark ? 70 : 24),
             blurRadius: 24,
             offset: const Offset(0, 7),
           ),
@@ -66,22 +71,168 @@ class Glass extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(radius),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          filter: ImageFilter.blur(
+            sigmaX: floating ? 22 : 18,
+            sigmaY: floating ? 22 : 18,
+          ),
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: (dark ? const Color(0xff162744) : Colors.white).withAlpha(
-                219,
-              ),
+              color: floating
+                  ? null
+                  : (dark ? const Color(0xff162744) : Colors.white).withAlpha(
+                      219,
+                    ),
+              gradient: floating
+                  ? LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: dark
+                          ? const [Color(0xc32a3e5d), Color(0xbb121f36)]
+                          : const [Color(0xeaffffff), Color(0xabdceaff)],
+                    )
+                  : null,
               borderRadius: BorderRadius.circular(radius),
               border: Border.all(
                 color: (dark ? const Color(0xff7198dc) : Colors.white)
-                    .withAlpha(155),
+                    .withAlpha(floating ? 218 : 155),
               ),
             ),
             child: child,
           ),
         ),
       ),
+    );
+  }
+}
+
+class Skeleton extends StatelessWidget {
+  const Skeleton({super.key, this.width, this.height, this.radius = 12});
+  final double? width;
+  final double? height;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Shimmer(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(radius),
+        ),
+        child: SizedBox(width: width, height: height),
+      ),
+    );
+  }
+}
+
+class Shimmer extends StatefulWidget {
+  const Shimmer({super.key, required this.child, this.highlight});
+  final Widget child;
+  final Color? highlight;
+
+  @override
+  State<Shimmer> createState() => _ShimmerState();
+}
+
+class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(
+    vsync: this,
+    duration: Duration(milliseconds: widget.highlight == null ? 1450 : 3000),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context) ||
+        !TickerMode.valuesOf(context).enabled) {
+      _controller.stop();
+    } else if (!_controller.isAnimating) {
+      _controller.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
+    final highlight =
+        widget.highlight ??
+        Theme.of(context).colorScheme.surface.withValues(alpha: .67);
+    return AnimatedBuilder(
+      animation: _controller,
+      child: widget.child,
+      builder: (_, child) => ShaderMask(
+        blendMode: BlendMode.srcATop,
+        shaderCallback: (bounds) {
+          final progress = (_controller.value * 1.75 - .35).clamp(-.35, 1.4);
+          return LinearGradient(
+            begin: Alignment(-2 + progress * 2, -.55),
+            end: Alignment(-.65 + progress * 2, .55),
+            colors: [
+              highlight.withValues(alpha: 0),
+              highlight,
+              highlight.withValues(alpha: 0),
+            ],
+            stops: const [0, .5, 1],
+          ).createShader(bounds);
+        },
+        child: child,
+      ),
+    );
+  }
+}
+
+class ContentSkeleton extends StatelessWidget {
+  const ContentSkeleton({super.key, this.rows = 3});
+  final int rows;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Loading',
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var i = 0; i < rows; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Skeleton(
+                width: i.isEven ? double.infinity : 170,
+                height: i == 0 ? 23 : 14,
+                radius: 7,
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
+class PulseOrbArt extends StatelessWidget {
+  const PulseOrbArt({super.key, required this.size, this.play = true});
+  final double size;
+  final bool play;
+
+  @override
+  Widget build(BuildContext context) {
+    final animated =
+        play &&
+        !MediaQuery.disableAnimationsOf(context) &&
+        TickerMode.of(context);
+    return Image.asset(
+      animated ? 'assets/pulse-orb-motion.webp' : 'assets/pulse-orb-still.webp',
+      width: size,
+      height: size,
+      fit: BoxFit.contain,
+      gaplessPlayback: true,
+      excludeFromSemantics: true,
     );
   }
 }
@@ -103,13 +254,7 @@ class PulseOrb extends StatelessWidget {
           child: SizedBox(
             width: 56,
             height: 56,
-            child: Lottie.asset(
-              'assets/pulse-orb.json',
-              animate: !MediaQuery.disableAnimationsOf(context),
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, trace) =>
-                  const Icon(Icons.auto_awesome_rounded, color: blue),
-            ),
+            child: const PulseOrbArt(size: 56),
           ),
         ),
       ),

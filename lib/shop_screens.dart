@@ -50,10 +50,6 @@ void openPolicy(
   ),
 );
 
-void openReviews(BuildContext context, StoreState store, Product product) =>
-    Navigator.of(context)
-        .push(nativeRoute<void>(ReviewsScreen(store: store, product: product)));
-
 class CustomerForm extends StatefulWidget {
   const CustomerForm({super.key, required this.store, this.service});
   final StoreState store;
@@ -274,100 +270,6 @@ class _CustomerFormState extends State<CustomerForm> {
           ],
         ],
       ),
-    ),
-  );
-}
-
-class ReviewsScreen extends StatefulWidget {
-  const ReviewsScreen({super.key, required this.store, required this.product});
-  final StoreState store;
-  final Product product;
-  @override
-  State<ReviewsScreen> createState() => _ReviewsScreenState();
-}
-
-class _ReviewsScreenState extends State<ReviewsScreen> {
-  Data _data = {};
-  List<Data> _rows = [];
-  int _page = 1;
-  bool _busy = true;
-  Object? _error;
-
-  String get _path =>
-      '/product-reviews/public/${widget.product.source}/${Uri.encodeComponent(widget.product.id)}';
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_load());
-  }
-
-  Future<void> _load({bool more = false}) async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    final next = more ? _page + 1 : 1;
-    try {
-      final data = mapOf(
-        await widget.store.api.request(_path, query: {'page': '$next'}),
-      );
-      if (mounted)
-        setState(() {
-          _page = next;
-          _data = data;
-          _rows = [if (more) ..._rows, ...mapsOf(data['items'])];
-        });
-    } catch (error) {
-      if (mounted) setState(() => _error = error);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Offers & reviews')),
-    body: ShopContent(
-      children: [
-        SectionTitle(
-          title: widget.product.name,
-          icon: Icons.star_outline_rounded,
-        ),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(
-            widget.product.price == null
-                ? "Price on request"
-                : rupees(widget.product.price!),
-          ),
-          trailing: _data['average'] == null
-              ? null
-              : Text(
-                  '${(amount(_data['average']) ?? 0).toStringAsFixed(1)} / 5',
-                ),
-        ),
-        if (_busy && _rows.isEmpty)
-          const Center(child: CircularProgressIndicator()),
-        if (_error != null) ...[
-          FormNotice(errorText(_error!)),
-          OutlinedButton(onPressed: () => _load(), child: const Text('Retry')),
-        ] else if (!_busy && _rows.isEmpty)
-          const Text('No published reviews yet.'),
-        for (final row in _rows)
-          Card(
-            child: ListTile(
-              title: Text(str(row['displayName'])),
-              subtitle: Text(str(row['review'])),
-              trailing: Text('${row['rating']} / 5'),
-            ),
-          ),
-        if (_data['hasMore'] == true)
-          OutlinedButton(
-            onPressed: _busy ? null : () => _load(more: true),
-            child: const Text('Load more reviews'),
-          ),
-      ],
     ),
   );
 }

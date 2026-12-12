@@ -95,6 +95,7 @@ class _ShopShellState extends State<ShopShell> {
     ('Account', Icons.person_outline, Icons.person_rounded),
   ];
   int _tab = 0;
+  int _searchRequest = 0;
   bool _hideFooter = false;
   String? _category;
   final Set<int> _opened = {0};
@@ -120,12 +121,17 @@ class _ShopShellState extends State<ShopShell> {
         home: true,
         category: null,
         onBrowse: _browse,
+        onSearch: () {
+          _select(1);
+          setState(() => _searchRequest++);
+        },
       ),
       1 => CatalogFeed(
         store: widget.store,
         home: false,
         category: _category,
         onBrowse: _browse,
+        searchRequest: _searchRequest,
       ),
       2 => ServicesPage(widget.store),
       _ => AccountPage(widget.store),
@@ -184,12 +190,6 @@ class _ShopShellState extends State<ShopShell> {
                 )
               : Text(_tabs[_tab].$1),
           actions: [
-            if (_tab == 0)
-              IconButton(
-                tooltip: 'Browse products',
-                onPressed: () => _browse(null),
-                icon: const Icon(Icons.search_rounded),
-              ),
             IconButton(
               tooltip: 'Cart',
               onPressed: () => showCart(context, widget.store),
@@ -233,6 +233,7 @@ class _ShopShellState extends State<ShopShell> {
                     excluding: _hideFooter,
                     child: Glass(
                       radius: 35,
+                      floating: true,
                       child: SizedBox(
                         height: 64,
                         child: Row(

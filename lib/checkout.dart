@@ -451,11 +451,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 icon: Icons.shopping_bag_outlined,
               ),
             if (_error != null) FormNotice(_error!),
-            if (_working)
-              const Padding(
-                padding: EdgeInsets.all(16),
-                child: Center(child: CircularProgressIndicator()),
-              ),
+            if (_working) const ContentSkeleton(rows: 3),
             if (total != null &&
                 !_providerClosed &&
                 result == null &&
@@ -531,8 +527,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
       onRefresh: () => _load(),
       child: ShopContent(
         children: [
-          if (_loading && _orders.isEmpty)
-            const Center(child: CircularProgressIndicator()),
+          if (_loading && _orders.isEmpty) const ContentSkeleton(rows: 5),
           if (!_loading && _orders.isEmpty && _error == null)
             const SectionTitle(
               title: 'No orders yet',

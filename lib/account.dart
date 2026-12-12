@@ -160,7 +160,7 @@ class _AccountPageState extends State<AccountPage> {
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 118),
         children: [
           if (store.restoring)
-            const LinearProgressIndicator()
+            const ContentSkeleton(rows: 2)
           else if (profile == null)
             Glass(
               radius: 23,
@@ -271,7 +271,7 @@ class _AccountPageState extends State<AccountPage> {
                 ),
               ),
             ),
-          if (_busy) const LinearProgressIndicator(),
+          if (_busy) const ContentSkeleton(rows: 2),
           const SizedBox(height: 14),
           Card(
             child: Column(

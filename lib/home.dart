@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -15,11 +16,15 @@ class CatalogFeed extends StatefulWidget {
     required this.home,
     required this.category,
     required this.onBrowse,
+    this.onSearch,
+    this.searchRequest = 0,
   });
   final StoreState store;
   final bool home;
   final String? category;
   final ValueChanged<String?> onBrowse;
+  final VoidCallback? onSearch;
+  final int searchRequest;
   @override
   State<CatalogFeed> createState() => _CatalogFeedState();
 }
@@ -28,6 +33,7 @@ class _CatalogFeedState extends State<CatalogFeed> {
   final ScrollController scroll = ScrollController();
   final List<Product> _items = [];
   final TextEditingController _search = TextEditingController();
+  final FocusNode _searchFocus = FocusNode();
   Timer? _debounce;
   bool _busy = false;
   bool _more = true;
@@ -35,6 +41,11 @@ class _CatalogFeedState extends State<CatalogFeed> {
   int _revision = 0;
   Object? _error;
   String _query = '';
+  String? _category;
+  int? _maxPrice;
+  int _highestPrice = 0;
+  bool _loadingSite = true;
+  bool _loadingCategories = true;
   Data _site = {};
   List<String> _categories = [];
   List<Product> _trending = [];
@@ -44,18 +55,30 @@ class _CatalogFeedState extends State<CatalogFeed> {
   @override
   void initState() {
     super.initState();
+    _category = widget.category;
     scroll.addListener(_checkMore);
     unawaited(_load());
     unawaited(_loadShelves());
+    if (widget.searchRequest > 0) _focusSearch();
   }
 
   @override
   void didUpdateWidget(covariant CatalogFeed oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.category != widget.category) {
+      _category = widget.category;
       if (scroll.hasClients) scroll.jumpTo(0);
       unawaited(_reset());
     }
+    if (widget.searchRequest != oldWidget.searchRequest) _focusSearch();
+  }
+
+  void _focusSearch() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (scroll.hasClients) scroll.jumpTo(0);
+      _searchFocus.requestFocus();
+    });
   }
 
   Future<void> _loadShelves() async {
@@ -66,7 +89,10 @@ class _CatalogFeedState extends State<CatalogFeed> {
           .then((items) {
             if (mounted) setState(() => _categories = items);
           })
-          .catchError((Object _) {}),
+          .catchError((Object _) {})
+          .whenComplete(() {
+            if (mounted) setState(() => _loadingCategories = false);
+          }),
       if (widget.home) ...[
         api
             .site()
@@ -79,6 +105,9 @@ class _CatalogFeedState extends State<CatalogFeed> {
             })
             .catchError((Object error) {
               if (mounted) setState(() => _siteError = error);
+            })
+            .whenComplete(() {
+              if (mounted) setState(() => _loadingSite = false);
             }),
         api
             .shelf('trending')
@@ -130,12 +159,14 @@ class _CatalogFeedState extends State<CatalogFeed> {
       final result = await widget.store.api.products(
         page: _page,
         query: _query,
-        category: widget.home ? null : widget.category,
+        category: widget.home ? null : _category,
+        maxPrice: widget.home ? null : _maxPrice,
       );
       if (!mounted || revision != _revision) return;
       final keys = _items.map((item) => item.key).toSet();
       setState(() {
         _items.addAll(result.items.where((item) => keys.add(item.key)));
+        _highestPrice = math.max(_highestPrice, result.maxPrice);
         _page++;
         _more = result.hasMore;
         _busy = false;
@@ -156,11 +187,117 @@ class _CatalogFeedState extends State<CatalogFeed> {
   void dispose() {
     _debounce?.cancel();
     _search.dispose();
+    _searchFocus.dispose();
     scroll.dispose();
     super.dispose();
   }
 
   Widget sliver(Widget child) => SliverToBoxAdapter(child: child);
+
+  void _submitSearch(String value) {
+    _debounce?.cancel();
+    if (_query == value.trim()) return;
+    _query = value.trim();
+    unawaited(_reset());
+  }
+
+  Future<void> _showFilters() async {
+    _searchFocus.unfocus();
+    final result = await showModalBottomSheet<({String? category, int? price})>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: 560),
+      builder: (_) => _ProductFilterSheet(
+        categories: _categories,
+        category: _category,
+        maxPrice: _maxPrice,
+        highestPrice: _highestPrice,
+      ),
+    );
+    if (!mounted ||
+        result == null ||
+        (result.category == _category && result.price == _maxPrice)) {
+      return;
+    }
+    _category = result.category;
+    _maxPrice = result.price;
+    unawaited(_reset());
+  }
+
+  Widget _searchBar() {
+    final count = (_category == null ? 0 : 1) + (_maxPrice == null ? 0 : 1);
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 9),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: widget.home ? null : _search,
+              focusNode: widget.home ? null : _searchFocus,
+              readOnly: widget.home,
+              onTap: widget.home ? widget.onSearch : null,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: 'Search products',
+                prefixIcon: const Icon(Icons.search_rounded),
+                contentPadding: const EdgeInsets.symmetric(vertical: 13),
+                suffixIcon: widget.home
+                    ? null
+                    : ValueListenableBuilder(
+                        valueListenable: _search,
+                        builder: (_, value, _) => value.text.isEmpty
+                            ? const SizedBox.shrink()
+                            : IconButton(
+                                tooltip: 'Clear search',
+                                onPressed: () {
+                                  _search.clear();
+                                  _submitSearch('');
+                                },
+                                icon: const Icon(Icons.close),
+                              ),
+                      ),
+              ),
+              onSubmitted: _submitSearch,
+              onChanged: (value) {
+                _debounce?.cancel();
+                _debounce = Timer(
+                  const Duration(milliseconds: 320),
+                  () => _submitSearch(value),
+                );
+              },
+            ),
+          ),
+          if (!widget.home) ...[
+            const SizedBox(width: 9),
+            Tooltip(
+              message: 'Open filters',
+              child: FilledButton.tonalIcon(
+                onPressed: _showFilters,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 49),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  backgroundColor: count == 0 ? scheme.surface : null,
+                  side: BorderSide(color: scheme.outlineVariant),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+                icon: Badge(
+                  isLabelVisible: count > 0,
+                  label: Text('$count'),
+                  child: const Icon(Icons.tune_rounded, size: 19),
+                ),
+                label: const Text('Filter'),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 
   void _banner(Data banner) {
     final uri = webUri(str(banner['link']));
@@ -193,50 +330,64 @@ class _CatalogFeedState extends State<CatalogFeed> {
   }
 
   Widget _categoriesBar() {
-    if (_categories.isEmpty) return const SizedBox.shrink();
+    if (_categories.isEmpty && !_loadingCategories) {
+      return const SizedBox.shrink();
+    }
+    final scheme = Theme.of(context).colorScheme;
     return SizedBox(
-      height: 100,
+      height: MediaQuery.textScalerOf(context).scale(25) + 84,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: _categories.length,
-        separatorBuilder: (_, index) => const SizedBox(width: 9),
+        itemCount: _loadingCategories ? 5 : _categories.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 10),
         itemBuilder: (_, index) {
+          if (_loadingCategories) {
+            return const Skeleton(width: 92, radius: 20);
+          }
           final category = _categories[index];
           return SizedBox(
-            width: 87,
+            width: 96,
             child: Material(
-              color: Theme.of(context).colorScheme.surface,
-              borderRadius: BorderRadius.circular(17),
+              color: scheme.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+                side: BorderSide(color: scheme.outlineVariant),
+              ),
+              clipBehavior: Clip.antiAlias,
               child: InkWell(
-                borderRadius: BorderRadius.circular(17),
                 onTap: () => widget.onBrowse(category),
                 child: Padding(
-                  padding: const EdgeInsets.all(7),
+                  padding: const EdgeInsets.all(8),
                   child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      CircleAvatar(
-                        radius: 16,
-                        backgroundColor: Theme.of(context)
-                            .colorScheme
-                            .primaryContainer,
+                      Container(
+                        width: 44,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: scheme.primaryContainer,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
                         child: Icon(
                           _categoryIcon(category),
-                          size: 17,
-                          color: Theme.of(context).colorScheme.primary,
+                          size: 20,
+                          color: scheme.onPrimaryContainer,
                         ),
                       ),
                       const SizedBox(height: 6),
-                      Text(
-                        category,
-                        textAlign: TextAlign.center,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          height: 1.15,
+                      Expanded(
+                        child: Center(
+                          child: Text(
+                            category,
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              height: 1.18,
+                            ),
+                          ),
                         ),
                       ),
                     ],
@@ -263,14 +414,14 @@ class _CatalogFeedState extends State<CatalogFeed> {
   }
 
   Widget _shelf(List<Product> items) => SizedBox(
-    height: 224,
+    height: 168 * .75 + MediaQuery.textScalerOf(context).scale(91),
     child: ListView.separated(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       scrollDirection: Axis.horizontal,
       itemCount: items.length,
       separatorBuilder: (_, index) => const SizedBox(width: 11),
       itemBuilder: (_, index) => SizedBox(
-        width: 160,
+        width: 168,
         child: ProductTile(
           items[index],
           onTap: () => showProduct(context, widget.store, items[index]),
@@ -292,17 +443,25 @@ class _CatalogFeedState extends State<CatalogFeed> {
         controller: scroll,
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
+          sliver(_searchBar()),
           if (widget.home) ...[
             sliver(
               BannerCarousel(
                 slides: mapsOf(_site['heroSlider']),
                 onTap: _banner,
+                loading: _loadingSite,
               ),
             ),
             if (_siteError != null)
               sliver(ErrorPanel(_siteError!, onRetry: _loadShelves)),
-            if (_categories.isNotEmpty)
-              sliver(const SectionHeader('Shop by category')),
+            if (_categories.isNotEmpty || _loadingCategories)
+              sliver(
+                SectionHeader(
+                  'Shop by category',
+                  action: 'View all',
+                  onAction: () => widget.onBrowse(null),
+                ),
+              ),
             sliver(_categoriesBar()),
             if (_trending.isNotEmpty) ...[
               sliver(const SectionHeader('Trending products')),
@@ -340,97 +499,69 @@ class _CatalogFeedState extends State<CatalogFeed> {
                 onAction: () => widget.onBrowse(null),
               ),
             ),
-          ] else ...[
+          ] else if (_category != null || _maxPrice != null)
             sliver(
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-                child: TextField(
-                  controller: _search,
-                  textInputAction: TextInputAction.search,
-                  decoration: InputDecoration(
-                    labelText: 'Search products',
-                    prefixIcon: const Icon(Icons.search_rounded),
-                    suffixIcon: _query.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: 'Clear search',
-                            onPressed: () {
-                              _debounce?.cancel();
-                              _search.clear();
-                              _query = '';
-                              unawaited(_reset());
-                            },
-                            icon: const Icon(Icons.close),
-                          ),
-                  ),
-                  onSubmitted: (value) {
-                    _debounce?.cancel();
-                    _query = value;
-                    unawaited(_reset());
-                  },
-                  onChanged: (value) {
-                    _debounce?.cancel();
-                    _debounce = Timer(const Duration(milliseconds: 350), () {
-                      _query = value;
-                      unawaited(_reset());
-                    });
-                  },
-                ),
-              ),
-            ),
-            sliver(
-              SizedBox(
-                height: 60,
-                child: ListView(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Wrap(
+                  spacing: 8,
                   children: [
-                    ChoiceChip(
-                      label: const Text('All'),
-                      selected: widget.category == null,
-                      onSelected: (_) => widget.onBrowse(null),
-                    ),
-                    for (final category in _categories)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 8),
-                        child: ChoiceChip(
-                          label: Text(category),
-                          selected: widget.category == category,
-                          onSelected: (_) => widget.onBrowse(category),
-                        ),
+                    if (_category case final category?)
+                      InputChip(
+                        label: Text(category),
+                        onDeleted: () {
+                          _category = null;
+                          unawaited(_reset());
+                        },
+                      ),
+                    if (_maxPrice case final price?)
+                      InputChip(
+                        label: Text('Up to ${rupees(price.toDouble())}'),
+                        onDeleted: () {
+                          _maxPrice = null;
+                          unawaited(_reset());
+                        },
                       ),
                   ],
                 ),
               ),
             ),
-          ],
           SliverPadding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            sliver: SliverGrid.builder(
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 226,
-                mainAxisExtent: 229,
-                mainAxisSpacing: 12,
-                crossAxisSpacing: 12,
-              ),
-              itemCount: _items.length,
-              itemBuilder: (_, index) {
-                final product = _items[index];
-                return ProductTile(
-                  product,
-                  key: ValueKey(product.key),
-                  onTap: () => showProduct(context, widget.store, product),
+            sliver: SliverLayoutBuilder(
+              builder: (_, constraints) {
+                final width = constraints.crossAxisExtent;
+                final count = width < 272
+                    ? 1
+                    : (width / 212).ceil().clamp(2, 8);
+                final tileWidth = (width - (count - 1) * 12) / count;
+                final detailsHeight = MediaQuery.textScalerOf(context)
+                    .scale(91);
+                final placeholders = _busy
+                    ? (_items.isEmpty ? count * 2 : count)
+                    : 0;
+                return SliverGrid.builder(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: count,
+                    mainAxisExtent: tileWidth * .75 + detailsHeight,
+                    mainAxisSpacing: 12,
+                    crossAxisSpacing: 12,
+                  ),
+                  itemCount: _items.length + placeholders,
+                  itemBuilder: (_, index) {
+                    if (index >= _items.length)
+                      return const ProductTileSkeleton();
+                    final product = _items[index];
+                    return ProductTile(
+                      product,
+                      key: ValueKey(product.key),
+                      onTap: () => showProduct(context, widget.store, product),
+                    );
+                  },
                 );
               },
             ),
           ),
-          if (_busy)
-            sliver(
-              const Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(child: CircularProgressIndicator()),
-              ),
-            ),
           if (_error != null) sliver(ErrorPanel(_error!, onRetry: _load)),
           if (!_busy && !_more && _items.isEmpty && _error == null)
             sliver(
@@ -446,10 +577,170 @@ class _CatalogFeedState extends State<CatalogFeed> {
   }
 }
 
+class _ProductFilterSheet extends StatefulWidget {
+  const _ProductFilterSheet({
+    required this.categories,
+    required this.category,
+    required this.maxPrice,
+    required this.highestPrice,
+  });
+
+  final List<String> categories;
+  final String? category;
+  final int? maxPrice;
+  final int highestPrice;
+
+  @override
+  State<_ProductFilterSheet> createState() => _ProductFilterSheetState();
+}
+
+class _ProductFilterSheetState extends State<_ProductFilterSheet> {
+  late String? _category = widget.category;
+  late int? _maxPrice = widget.maxPrice;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final maximum = math.max(widget.highestPrice, widget.maxPrice ?? 0);
+    return SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * .78,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 12, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Filters',
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close filters',
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('Categories', style: theme.textTheme.titleMedium),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final category in {
+                          null,
+                          ...widget.categories,
+                          _category,
+                        })
+                          ChoiceChip(
+                            label: Text(category ?? 'All categories'),
+                            selected: _category == category,
+                            onSelected: (_) =>
+                                setState(() => _category = category),
+                          ),
+                      ],
+                    ),
+                    const Divider(height: 30),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Maximum price',
+                            style: theme.textTheme.titleMedium,
+                          ),
+                        ),
+                        Text(
+                          _maxPrice == null
+                              ? 'Any price'
+                              : rupees(_maxPrice!.toDouble()),
+                          style: TextStyle(
+                            color: scheme.primary,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (maximum > 0)
+                      Slider(
+                        value: (_maxPrice ?? maximum).toDouble(),
+                        max: maximum.toDouble(),
+                        label: _maxPrice == null
+                            ? 'Any price'
+                            : rupees(_maxPrice!.toDouble()),
+                        onChanged: (price) => setState(() {
+                          _maxPrice = price.round() >= maximum
+                              ? null
+                              : price.round();
+                        }),
+                      )
+                    else
+                      const Padding(
+                        padding: EdgeInsets.only(top: 10),
+                        child: Text('Price range unavailable.'),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+              child: Row(
+                children: [
+                  OutlinedButton(
+                    onPressed: () => setState(() {
+                      _category = null;
+                      _maxPrice = null;
+                    }),
+                    child: const Text('Reset'),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: () => Navigator.pop(context, (
+                        category: _category,
+                        price: _maxPrice,
+                      )),
+                      child: const Text('Show products'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class BannerCarousel extends StatefulWidget {
-  const BannerCarousel({super.key, required this.slides, required this.onTap});
+  const BannerCarousel({
+    super.key,
+    required this.slides,
+    required this.onTap,
+    this.loading = false,
+  });
   final List<Data> slides;
   final ValueChanged<Data> onTap;
+  final bool loading;
   @override
   State<BannerCarousel> createState() => _BannerCarouselState();
 }
@@ -508,72 +799,98 @@ class _BannerCarouselState extends State<BannerCarousel> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.slides.isEmpty) return const SizedBox.shrink();
+    if (widget.slides.isEmpty && !widget.loading)
+      return const SizedBox.shrink();
     final scheme = Theme.of(context).colorScheme;
-    return Column(
-      children: [
-        SizedBox(
-          height: (MediaQuery.sizeOf(context).width * .49).clamp(168, 280),
-          child: NotificationListener<ScrollNotification>(
-            onNotification: (event) {
-              if (event is ScrollStartNotification && event.dragDetails != null)
-                _dragging = true;
-              if (event is ScrollEndNotification && _dragging) {
-                _dragging = false;
-                _start();
-              }
-              return false;
-            },
-            child: PageView.builder(
-              controller: _pages,
-              itemCount: widget.slides.length,
-              onPageChanged: (index) => setState(() => _index = index),
-              itemBuilder: (_, index) {
-                final banner = widget.slides[index];
-                return Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 6,
-                  ),
-                  child: Material(
-                    borderRadius: BorderRadius.circular(23),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: str(banner['link']).isEmpty
-                          ? null
-                          : () => widget.onTap(banner),
-                      child: Semantics(
-                        image: true,
-                        label: str(banner['alt']).isEmpty
-                            ? 'Shop banner ${index + 1}'
-                            : str(banner['alt']),
-                        child: NetworkPicture(str(banner['imageUrl'])),
-                      ),
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 800),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final cardWidth =
+                constraints.maxWidth * _pages.viewportFraction - 8;
+            final height = cardWidth * 9 / 16 + 12;
+            if (widget.loading) {
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+                child: Skeleton(
+                  width: double.infinity,
+                  height: height - 12,
+                  radius: 23,
+                ),
+              );
+            }
+            return Column(
+              children: [
+                SizedBox(
+                  height: height,
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: (event) {
+                      if (event is ScrollStartNotification &&
+                          event.dragDetails != null)
+                        _dragging = true;
+                      if (event is ScrollEndNotification && _dragging) {
+                        _dragging = false;
+                        _start();
+                      }
+                      return false;
+                    },
+                    child: PageView.builder(
+                      controller: _pages,
+                      itemCount: widget.slides.length,
+                      onPageChanged: (index) => setState(() => _index = index),
+                      itemBuilder: (_, index) {
+                        final banner = widget.slides[index];
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 6,
+                          ),
+                          child: Material(
+                            borderRadius: BorderRadius.circular(23),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: str(banner['link']).isEmpty
+                                  ? null
+                                  : () => widget.onTap(banner),
+                              child: Semantics(
+                                image: true,
+                                label: str(banner['alt']).isEmpty
+                                    ? 'Shop banner ${index + 1}'
+                                    : str(banner['alt']),
+                                child: NetworkPicture(str(banner['imageUrl'])),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ),
-                );
-              },
-            ),
-          ),
-        ),
-        if (widget.slides.length > 1)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              for (var i = 0; i < widget.slides.length; i++)
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  margin: const EdgeInsets.all(3),
-                  width: i == _index ? 18 : 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    color: i == _index ? scheme.primary : scheme.outlineVariant,
-                    borderRadius: BorderRadius.circular(5),
-                  ),
                 ),
-            ],
-          ),
-      ],
+                if (widget.slides.length > 1)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      for (var i = 0; i < widget.slides.length; i++)
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 200),
+                          margin: const EdgeInsets.all(3),
+                          width: i == _index ? 18 : 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: i == _index
+                                ? scheme.primary
+                                : scheme.outlineVariant,
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                        ),
+                    ],
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
     );
   }
 }
@@ -651,7 +968,10 @@ class _ServicesPageState extends State<ServicesPage> {
           onRetry: () => setState(() => _site = widget.store.api.site()),
         );
       if (!snapshot.hasData)
-        return const Center(child: CircularProgressIndicator());
+        return const Align(
+          alignment: Alignment.topCenter,
+          child: ContentSkeleton(rows: 6),
+        );
       final services = mapsOf(snapshot.data!['products'])
           .where(
             (row) => row['isActive'] != false && str(row['slug']).isNotEmpty,

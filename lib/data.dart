@@ -94,6 +94,66 @@ class StoreApi {
     }
   }
 
+  Future<Data> pulseChat(Data body, ValueChanged<String> onProgress) async {
+    const timeout = Duration(seconds: 85);
+    final request =
+        http.Request('POST', siteUri.resolve('/api/science-ai/chat'))
+          ..followRedirects = false
+          ..headers.addAll({
+            'Accept': 'application/x-ndjson',
+            'Content-Type': 'application/json',
+          })
+          ..body = jsonEncode(body);
+    try {
+      final response = await client.send(request).timeout(timeout);
+      final type = response.headers['content-type'] ?? '';
+      if (response.statusCode >= 300 ||
+          !type.startsWith('application/x-ndjson')) {
+        return mapOf(
+          decode(await http.Response.fromStream(response).timeout(timeout)),
+        );
+      }
+      await for (final line
+          in response.stream
+              .transform(utf8.decoder)
+              .transform(const LineSplitter())
+              .timeout(timeout)) {
+        if (line.trim().isEmpty) continue;
+        final event = mapOf(jsonDecode(line));
+        if (event['type'] == 'progress') {
+          onProgress(str(event['stage']));
+        } else if (event['type'] == 'result') {
+          final payload = mapOf(event['payload']);
+          if (payload['success'] != true) {
+            throw ApiError(
+              str(payload['message']).isEmpty
+                  ? 'Pulse AI could not complete the request.'
+                  : str(payload['message']),
+            );
+          }
+          return mapOf(payload['data']);
+        } else if (event['type'] == 'error') {
+          throw ApiError(
+            str(event['message']).isEmpty
+                ? 'Pulse AI could not complete the request.'
+                : str(event['message']),
+          );
+        }
+      }
+      throw const ApiError(
+        'The connection ended before the reply arrived. Try again.',
+      );
+    } on TimeoutException {
+      throw const ApiError('Pulse AI took too long to respond. Try again.');
+    } on FormatException {
+      throw const ApiError('Could not read the reply. Try again.');
+    } on http.ClientException {
+      throw const ApiError(
+        'Could not connect. Check your internet connection.',
+      );
+    }
+  }
+
   dynamic decode(http.Response response) {
     if (response.statusCode == 204) return null;
     Data payload;
@@ -153,6 +213,7 @@ class StoreApi {
     int page = 1,
     String query = '',
     String? category,
+    int? maxPrice,
   }) async {
     final result = mapOf(
       await request(
@@ -162,11 +223,16 @@ class StoreApi {
           'limit': '20',
           if (query.trim().isNotEmpty) 'search': query.trim(),
           if (category != null) 'category': category,
+          if (maxPrice != null) 'maxPrice': '$maxPrice',
         },
       ),
     );
     final items = mapsOf(result['items']).map(Product.new).toList();
-    return ProductPage(items, page < (amount(result['pages']) ?? 0));
+    return ProductPage(
+      items,
+      page < (amount(result['pages']) ?? 0),
+      maxPrice: (amount(result['maxPrice']) ?? 0).ceil(),
+    );
   }
 
   Future<List<Product>> shelf(String path) async =>
@@ -181,10 +247,11 @@ class StoreApi {
     final path = product.source == 'project-part'
         ? '/project-parts/public/parts/${Uri.encodeComponent(product.slug)}'
         : '/shop-products/public/products/${Uri.encodeComponent(product.id)}';
+    final details = mapOf(await request(path));
     return Product({
       ...product.data,
-      ...mapOf(await request(path)),
-      'sourceType': product.source,
+      ...details,
+      'sourceType': details['sourceType'] ?? product.source,
     });
   }
 
@@ -210,9 +277,10 @@ class StoreApi {
 }
 
 class ProductPage {
-  const ProductPage(this.items, this.hasMore);
+  const ProductPage(this.items, this.hasMore, {this.maxPrice = 0});
   final List<Product> items;
   final bool hasMore;
+  final int maxPrice;
 }
 
 class Product {
@@ -344,20 +412,17 @@ class StoreState extends ChangeNotifier {
     }
   }
 
-  Future<void> savePulseHistory(List<Data> messages) async {
-    final latest = messages.length <= 24
-        ? messages
-        : messages.sublist(messages.length - 24);
-    final rows = [
-      for (final row in latest)
-        {
-          'role': row['role'],
-          'text': row['text'],
-          if (row['links'] != null) 'links': row['links'],
-        },
-    ];
-    await _prefs.setString(_historyKey, jsonEncode(rows));
+  Future<Data> readPulseWorkspace() async {
+    try {
+      final raw = await _prefs.getString('$_historyKey:workspace');
+      return raw == null ? {} : mapOf(jsonDecode(raw));
+    } catch (_) {
+      return {};
+    }
   }
+
+  Future<void> savePulseWorkspace(Data data) =>
+      _prefs.setString('$_historyKey:workspace', jsonEncode(data));
 
   Future<Data> readPayment() async {
     final raw = await _secure.read(key: 'pending_payment');
@@ -414,6 +479,7 @@ class StoreState extends ChangeNotifier {
     required int qty,
     Data? variant,
     String summary = '',
+    String? couponCode,
   }) async {
     final variantId = str(variant?['id']);
     final id = [product.key, if (variantId.isNotEmpty) variantId].join(':');
@@ -445,6 +511,9 @@ class StoreState extends ChangeNotifier {
       'variantCombinationId': variantId,
       'variantSummary': summary,
       'variantOptionIds': textsOf(variant?['optionIds']),
+      if (couponCode != null ||
+          (index >= 0 && cart[index].containsKey('couponCode')))
+        'couponCode': couponCode ?? str(cart[index]['couponCode']),
     };
     cart = [...cart];
     if (index < 0) {
