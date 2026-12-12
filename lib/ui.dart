@@ -175,3 +175,91 @@ class ErrorPanel extends StatelessWidget {
 void notify(BuildContext context, String message) {
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
 }
+
+Route<T> nativeRoute<T>(Widget child) => PageRouteBuilder<T>(
+  pageBuilder: (_, _, _) => child,
+  transitionDuration: const Duration(milliseconds: 240),
+  reverseTransitionDuration: const Duration(milliseconds: 180),
+  transitionsBuilder: (context, animation, _, page) {
+    if (MediaQuery.disableAnimationsOf(context)) return page;
+    final progress = animation.drive(CurveTween(curve: Curves.easeOutCubic));
+    return FadeTransition(
+      opacity: progress,
+      child: SlideTransition(
+        position: Tween(
+          begin: const Offset(.025, 0),
+          end: Offset.zero,
+        ).animate(progress),
+        child: page,
+      ),
+    );
+  },
+);
+
+String errorText(Object error) => error is ApiError
+    ? error.message
+    : 'Something went wrong. Please try again.';
+
+class FormNotice extends StatelessWidget {
+  const FormNotice(this.message, {super.key});
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 12),
+    child: Text(
+      message,
+      style: TextStyle(color: Theme.of(context).colorScheme.error),
+    ),
+  );
+}
+
+class ButtonProgress extends StatelessWidget {
+  const ButtonProgress({super.key});
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.square(
+    dimension: 18,
+    child: CircularProgressIndicator(strokeWidth: 2),
+  );
+}
+
+class ShopContent extends StatelessWidget {
+  const ShopContent({super.key, required this.children});
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.topCenter,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 680),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 32),
+        children: children,
+      ),
+    ),
+  );
+}
+
+class SectionTitle extends StatelessWidget {
+  const SectionTitle({super.key, required this.title, required this.icon});
+  final String title;
+  final IconData icon;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 8, bottom: 14),
+    child: Row(
+      children: [
+        Icon(icon, color: Theme.of(context).colorScheme.primary),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            title,
+            style: Theme.of(context).textTheme.titleLarge
+                ?.copyWith(fontWeight: FontWeight.w800),
+          ),
+        ),
+      ],
+    ),
+  );
+}

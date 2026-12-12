@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'data.dart';
-import 'site_page.dart';
+import 'checkout.dart';
+import 'pulse.dart';
+import 'shop_screens.dart';
 import 'ui.dart';
 
 class ProductTile extends StatelessWidget {
@@ -365,8 +367,13 @@ class _ProductDetailState extends State<ProductDetail> {
                           onPressed: () => openPulse(
                             context,
                             store: widget.store,
-                            fragment:
-                                'product?${Uri(queryParameters: {'id': product.id, 'collection': product.source == 'project-part' ? 'project-parts' : 'shop-products', 'name': product.name}).query}',
+                            product: {
+                              'id': product.id,
+                              'collection': product.source == 'project-part'
+                                  ? 'project-parts'
+                                  : 'shop-products',
+                              'name': product.name,
+                            },
                           ),
                         ),
                       ],
@@ -519,11 +526,8 @@ class _ProductDetailState extends State<ProductDetail> {
                         subtitle: Text(str(product.data['warranty'])),
                       ),
                     TextButton.icon(
-                      onPressed: () => openSite(
-                        context,
-                        'Product offers and reviews',
-                        product.link,
-                      ),
+                      onPressed: () =>
+                          openReviews(context, widget.store, product),
                       icon: const Icon(Icons.open_in_new, size: 16),
                       label: const Text('Offers and reviews'),
                     ),

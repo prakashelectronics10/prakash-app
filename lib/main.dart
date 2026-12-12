@@ -5,7 +5,7 @@ import 'account.dart';
 import 'catalog.dart';
 import 'data.dart';
 import 'home.dart';
-import 'site_page.dart';
+import 'pulse.dart';
 import 'ui.dart';
 
 void main() {

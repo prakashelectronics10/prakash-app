@@ -1,13 +1,13 @@
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'auth.dart';
 import 'data.dart';
 import 'catalog.dart';
-import 'site_page.dart';
+import 'checkout.dart';
+import 'shop_screens.dart';
 import 'ui.dart';
 
 class AccountPage extends StatefulWidget {
@@ -289,11 +289,7 @@ class _AccountPageState extends State<AccountPage> {
                 _setting(
                   Icons.support_agent_outlined,
                   'Contact & support',
-                  () => openSite(
-                    context,
-                    'Contact & support',
-                    siteUri.resolve('/contact'),
-                  ),
+                  () => openSupport(context, store),
                 ),
               ],
             ),
@@ -311,20 +307,12 @@ class _AccountPageState extends State<AccountPage> {
                 _setting(
                   Icons.privacy_tip_outlined,
                   'Privacy policy',
-                  () => openSite(
-                    context,
-                    'Privacy policy',
-                    siteUri.resolve('/privacy-policy'),
-                  ),
+                  () => openPolicy(context, true),
                 ),
                 _setting(
                   Icons.description_outlined,
                   'Terms of service',
-                  () => openSite(
-                    context,
-                    'Terms of service',
-                    siteUri.resolve('/terms-and-conditions'),
-                  ),
+                  () => openPolicy(context, false),
                 ),
               ],
             ),
@@ -360,322 +348,4 @@ class _AccountPageState extends State<AccountPage> {
           builder: (_) => AuthPage(store: store, signup: signup),
         ),
       );
-}
-
-class AuthPage extends StatefulWidget {
-  const AuthPage({super.key, required this.store, required this.signup});
-  final StoreState store;
-  final bool signup;
-  @override
-  State<AuthPage> createState() => _AuthPageState();
-}
-
-class _AuthPageState extends State<AuthPage> {
-  final _form = GlobalKey<FormState>();
-  late bool _signup = widget.signup;
-  final _name = TextEditingController();
-  final _phone = TextEditingController();
-  final _code = TextEditingController();
-  String? _challenge;
-  String? _error;
-  bool _busy = false;
-  Timer? _timer;
-  int _remaining = 0;
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    _name.dispose();
-    _phone.dispose();
-    _code.dispose();
-    super.dispose();
-  }
-
-  void _startTime(int seconds) {
-    _timer?.cancel();
-    final availableAt = DateTime.now().add(Duration(seconds: seconds));
-    _remaining = seconds;
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) {
-        timer.cancel();
-        return;
-      }
-      setState(
-        () => _remaining =
-            ((availableAt.difference(DateTime.now()).inMilliseconds + 999) ~/
-                    1000)
-                .clamp(0, seconds),
-      );
-      if (_remaining == 0) timer.cancel();
-    });
-  }
-
-  Future<void> _perform(Future<void> Function() action) async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await action();
-    } catch (error) {
-      if (mounted)
-        setState(
-          () => _error = error is ApiError
-              ? error.message
-              : 'Something went wrong. Please try again.',
-        );
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _send({bool resend = false}) async {
-    if (!resend && !_form.currentState!.validate()) return;
-    await _perform(() async {
-      final data = mapOf(
-        await widget.store.api.request(
-          '/customer-app/otp/send',
-          method: 'POST',
-          body: {
-            'phone': _phone.text.trim(),
-            if (_signup) 'name': _name.text.trim(),
-            if (resend) 'challengeId': _challenge,
-          },
-        ),
-      );
-      if (str(data['challengeId']).isEmpty)
-        throw const ApiError('Could not start WhatsApp verification.');
-      if (!mounted) return;
-      _code.clear();
-      setState(() {
-        _challenge = str(data['challengeId']);
-        _startTime(
-          ((amount(data['resendAvailableInMs']) ?? 45000) / 1000).ceil(),
-        );
-      });
-    });
-  }
-
-  Future<void> _verify() async {
-    if (!_form.currentState!.validate()) return;
-    await _perform(() async {
-      final result = mapOf(
-        await widget.store.api.request(
-          '/customer-app/otp/verify',
-          method: 'POST',
-          body: {
-            'challengeId': _challenge,
-            'phone': _phone.text.trim(),
-            'otp': _code.text.trim(),
-          },
-        ),
-      );
-      await widget.store.signIn(result);
-      if (!mounted) return;
-      final navigator = Navigator.of(context);
-      notify(
-        context,
-        _signup ? 'Welcome to Prakash Electronics.' : 'Signed in successfully.',
-      );
-      navigator.pop();
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final verification = _challenge != null;
-    final scheme = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Prakash Electronics')),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
-              shrinkWrap: true,
-              children: [
-                Glass(
-                  radius: 28,
-                  child: Padding(
-                    padding: const EdgeInsets.all(22),
-                    child: Form(
-                      key: _form,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: CircleAvatar(
-                              radius: 26,
-                              backgroundColor: scheme.primaryContainer,
-                              child: Icon(
-                                verification
-                                    ? Icons.verified_user_outlined
-                                    : Icons.person_outline_rounded,
-                                color: scheme.primary,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          Text(
-                            verification
-                                ? 'Verify your number'
-                                : _signup
-                                ? 'Create your account'
-                                : 'Welcome back',
-                            style: Theme.of(context).textTheme.headlineSmall
-                                ?.copyWith(fontWeight: FontWeight.w800),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            verification
-                                ? 'Enter the six-digit code sent to +91 ${_phone.text}.'
-                                : 'Use your WhatsApp number to access your account.',
-                            style: TextStyle(color: scheme.onSurfaceVariant),
-                          ),
-                          const SizedBox(height: 18),
-                          if (!verification && _signup) ...[
-                            TextFormField(
-                              controller: _name,
-                              enabled: !_busy,
-                              maxLength: 100,
-                              textCapitalization: TextCapitalization.words,
-                              textInputAction: TextInputAction.next,
-                              decoration: const InputDecoration(
-                                labelText: 'Full name',
-                                prefixIcon: Icon(Icons.badge_outlined),
-                              ),
-                              validator: (value) =>
-                                  (value ?? '').trim().length < 2
-                                  ? 'Enter your full name'
-                                  : null,
-                            ),
-                            const SizedBox(height: 10),
-                          ],
-                          if (!verification)
-                            TextFormField(
-                              controller: _phone,
-                              enabled: !_busy,
-                              maxLength: 10,
-                              keyboardType: TextInputType.phone,
-                              textInputAction: TextInputAction.done,
-                              inputFormatters: [
-                                FilteringTextInputFormatter.digitsOnly,
-                              ],
-                              decoration: const InputDecoration(
-                                labelText: 'WhatsApp number',
-                                prefixText: '+91  ',
-                              ),
-                              validator: (value) =>
-                                  RegExp(r'^[6-9]\d{9}$').hasMatch(value ?? '')
-                                  ? null
-                                  : 'Enter a valid 10-digit number',
-                              onFieldSubmitted: (_) => _send(),
-                            )
-                          else
-                            TextFormField(
-                              controller: _code,
-                              enabled: !_busy,
-                              maxLength: 6,
-                              autofocus: true,
-                              keyboardType: TextInputType.number,
-                              autofillHints: const [AutofillHints.oneTimeCode],
-                              inputFormatters: [
-                                FilteringTextInputFormatter.digitsOnly,
-                              ],
-                              decoration: const InputDecoration(
-                                labelText: 'WhatsApp verification code',
-                              ),
-                              validator: (value) => (value ?? '').length != 6
-                                  ? 'Enter all six digits'
-                                  : null,
-                              onFieldSubmitted: (_) => _verify(),
-                            ),
-                          if (_error != null)
-                            Padding(
-                              padding: const EdgeInsets.only(
-                                top: 5,
-                                bottom: 10,
-                              ),
-                              child: Text(
-                                _error!,
-                                style: TextStyle(color: scheme.error),
-                              ),
-                            ),
-                          FilledButton(
-                            onPressed: _busy
-                                ? null
-                                : verification
-                                ? _verify
-                                : _send,
-                            child: _busy
-                                ? const SizedBox.square(
-                                    dimension: 19,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : Text(
-                                    verification
-                                        ? 'Verify & continue'
-                                        : 'Send WhatsApp code',
-                                  ),
-                          ),
-                          if (!verification)
-                            TextButton(
-                              onPressed: _busy
-                                  ? null
-                                  : () => setState(() {
-                                      _signup = !_signup;
-                                      _error = null;
-                                    }),
-                              child: Text(
-                                _signup
-                                    ? 'Already have an account? Sign in'
-                                    : 'New here? Create an account',
-                              ),
-                            ),
-                          if (verification)
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: TextButton(
-                                    onPressed: _busy
-                                        ? null
-                                        : () => setState(() {
-                                            _challenge = null;
-                                            _error = null;
-                                            _timer?.cancel();
-                                          }),
-                                    child: const Text('Change number'),
-                                  ),
-                                ),
-                                Expanded(
-                                  child: TextButton(
-                                    onPressed: _busy || _remaining > 0
-                                        ? null
-                                        : () => _send(resend: true),
-                                    child: Text(
-                                      _remaining > 0
-                                          ? 'Resend in ${_remaining}s'
-                                          : 'Resend code',
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }

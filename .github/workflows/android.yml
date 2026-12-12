@@ -1,4 +1,4 @@
-name: Android APK
+name: Android APK and AAB
 
 on:
   push:
@@ -62,11 +62,36 @@ jobs:
               }
           }
           GRADLE
-      - name: Build APK
-        run: flutter build apk --release --dart-define-from-file=.env
-      - name: Upload APK
+      - name: Build APK and AAB
+        env:
+          PRAKASH_UPLOAD_KEYSTORE_BASE64: ${{ secrets.PRAKASH_UPLOAD_KEYSTORE_BASE64 }}
+          PRAKASH_UPLOAD_STORE_PASSWORD: ${{ secrets.PRAKASH_UPLOAD_STORE_PASSWORD }}
+          PRAKASH_UPLOAD_KEY_ALIAS: ${{ secrets.PRAKASH_UPLOAD_KEY_ALIAS }}
+          PRAKASH_UPLOAD_KEY_PASSWORD: ${{ secrets.PRAKASH_UPLOAD_KEY_PASSWORD }}
+        run: |
+          umask 077
+          mkdir -p dist
+          if [ -n "$PRAKASH_UPLOAD_KEYSTORE_BASE64" ]; then
+            : "${PRAKASH_UPLOAD_STORE_PASSWORD:?Missing upload store password}"
+            : "${PRAKASH_UPLOAD_KEY_ALIAS:?Missing upload key alias}"
+            : "${PRAKASH_UPLOAD_KEY_PASSWORD:?Missing upload key password}"
+            export PRAKASH_UPLOAD_KEYSTORE="$RUNNER_TEMP/prakash-upload.jks"
+            printf '%s' "$PRAKASH_UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$PRAKASH_UPLOAD_KEYSTORE"
+            trap 'rm -f "$PRAKASH_UPLOAD_KEYSTORE"' EXIT
+            bundle_name=Prakash-Electronics-release.aab
+          else
+            bundle_name=Prakash-Electronics-unsigned.aab
+          fi
+          flutter build apk --release --dart-define-from-file=.env
+          cp build/app/outputs/flutter-apk/app-release.apk dist/Prakash-Electronics.apk
+          if [ -z "$PRAKASH_UPLOAD_KEYSTORE_BASE64" ]; then
+            export PRAKASH_UNSIGNED_BUNDLE=1
+          fi
+          flutter build appbundle --release --dart-define-from-file=.env
+          cp build/app/outputs/bundle/release/app-release.aab "dist/$bundle_name"
+      - name: Upload Android artifacts
         uses: actions/upload-artifact@v4
         with:
           name: Prakash-Electronics-Android
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: dist/
           if-no-files-found: error

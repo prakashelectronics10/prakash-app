@@ -4,6 +4,9 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val uploadKeystore = providers.environmentVariable("PRAKASH_UPLOAD_KEYSTORE").orNull
+val unsignedBundle = providers.environmentVariable("PRAKASH_UNSIGNED_BUNDLE").orNull == "1"
+
 android {
     namespace = "com.prakashelectronics.shop"
     compileSdk = flutter.compileSdkVersion
@@ -29,11 +32,24 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (uploadKeystore != null) {
+            create("upload") {
+                storeFile = file(uploadKeystore)
+                storePassword = providers.environmentVariable("PRAKASH_UPLOAD_STORE_PASSWORD").get()
+                keyAlias = providers.environmentVariable("PRAKASH_UPLOAD_KEY_ALIAS").get()
+                keyPassword = providers.environmentVariable("PRAKASH_UPLOAD_KEY_PASSWORD").get()
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = when {
+                uploadKeystore != null -> signingConfigs.getByName("upload")
+                unsignedBundle -> null
+                else -> signingConfigs.getByName("debug")
+            }
         }
     }
 }
@@ -46,4 +62,13 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    implementation("com.razorpay:checkout:1.6.41")
+    constraints {
+        implementation("com.razorpay:standard-core:1.7.23") {
+            version { strictly("1.7.23") }
+        }
+    }
 }

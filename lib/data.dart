@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -69,9 +70,10 @@ class StoreApi {
     Data? body,
     String? token,
     Map<String, String>? query,
+    Duration timeout = const Duration(seconds: 25),
   }) async {
     final uri = siteUri.resolve('/api$path').replace(queryParameters: query);
-    final request = http.Request(method, uri);
+    final request = http.Request(method, uri)..followRedirects = false;
     request.headers['Accept'] = 'application/json';
     if (token != null) request.headers['Authorization'] = 'Bearer $token';
     if (body != null) {
@@ -80,8 +82,8 @@ class StoreApi {
     }
     try {
       final response = await http.Response.fromStream(
-        await client.send(request).timeout(const Duration(seconds: 20)),
-      ).timeout(const Duration(seconds: 20));
+        await client.send(request).timeout(timeout),
+      ).timeout(timeout);
       return decode(response);
     } on TimeoutException {
       throw const ApiError('The request timed out. Please try again.');
@@ -113,6 +115,36 @@ class StoreApi {
       );
     }
     return payload['data'] ?? payload;
+  }
+
+  Future<Uint8List> invoice(String path) async {
+    try {
+      final req = http.Request('GET', siteUri.resolve('/api$path'))
+        ..followRedirects = false;
+      final response = await client
+          .send(req)
+          .timeout(const Duration(seconds: 20));
+      if (response.statusCode != 200 ||
+          !(response.headers['content-type'] ?? '').startsWith(
+            'application/pdf',
+          )) {
+        await response.stream.drain<void>();
+        throw const ApiError(
+          'Invoice unavailable. Reload your order for a fresh link.',
+        );
+      }
+      final bytes = BytesBuilder();
+      await for (final chunk in response.stream.timeout(
+        const Duration(seconds: 20),
+      )) {
+        if (bytes.length + chunk.length > 15 * 1024 * 1024)
+          throw const ApiError('The invoice is too large to open.');
+        bytes.add(chunk);
+      }
+      return bytes.takeBytes();
+    } finally {
+      client.close();
+    }
   }
 
   Future<Data> site() async => mapOf(await request('/public/site'));
@@ -299,6 +331,58 @@ class StoreState extends ChangeNotifier {
       if (error.status != 401) rethrow;
     }
     await clearSession();
+  }
+
+  String get _historyKey => 'pulse_history:${str(profile?['phone'])}';
+
+  Future<List<Data>> readPulseHistory() async {
+    try {
+      final raw = await _prefs.getString(_historyKey);
+      return raw == null ? [] : mapsOf(jsonDecode(raw));
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> savePulseHistory(List<Data> messages) async {
+    final latest = messages.length <= 24
+        ? messages
+        : messages.sublist(messages.length - 24);
+    final rows = [
+      for (final row in latest)
+        {
+          'role': row['role'],
+          'text': row['text'],
+          if (row['links'] != null) 'links': row['links'],
+        },
+    ];
+    await _prefs.setString(_historyKey, jsonEncode(rows));
+  }
+
+  Future<Data> readPayment() async {
+    final raw = await _secure.read(key: 'pending_payment');
+    return raw == null ? {} : mapOf(jsonDecode(raw));
+  }
+
+  Future<void> savePayment(Data value) =>
+      _secure.write(key: 'pending_payment', value: jsonEncode(value));
+
+  Future<void> clearPayment() => _secure.delete(key: 'pending_payment');
+
+  Future<void> removePurchased(List<Data> submitted) async {
+    final quantities = {
+      for (final row in submitted)
+        str(row['cartId']): (amount(row['quantity']) ?? 0).toInt(),
+    };
+    final remaining = <Data>[];
+    for (final row in cart) {
+      final count =
+          (amount(row['quantity']) ?? 0).toInt() -
+          (quantities[str(row['cartId'])] ?? 0);
+      if (count > 0) remaining.add({...row, 'quantity': count});
+    }
+    cart = remaining;
+    await _commitCart();
   }
 
   Future<void> setDark(bool value) async {

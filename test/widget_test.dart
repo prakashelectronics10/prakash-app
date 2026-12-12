@@ -6,6 +6,7 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:prakash_app/auth.dart';
 import 'package:prakash_app/data.dart';
 import 'package:prakash_app/main.dart';
 
@@ -25,6 +26,12 @@ void main() {
         InMemorySharedPreferencesAsync.empty();
     FlutterSecureStorage.setMockInitialValues({});
   });
+  test('Indian WhatsApp numbers are normalized before sending an OTP', () {
+    expect(indianMobile('+91 90000 00001'), '9000000001');
+    expect(indianMobile('09000000001'), '9000000001');
+    expect(validMobile('1234567890'), isFalse);
+  });
+
   testWidgets('My orders sends a guest to the WhatsApp account screen', (
     tester,
   ) async {

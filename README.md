@@ -1,28 +1,28 @@
 # Prakash Electronics Android
 
-Flutter storefront for Prakash Electronics. Home, product browsing and details,
-service listings, the cart and customer accounts use native Flutter screens.
-Checkout, repair booking, order history and Pulse AI use the existing storefront
-pages inside Android WebView so they share the website's business logic.
+Flutter storefront for Prakash Electronics. The catalog, WhatsApp sign-in,
+checkout, order history, repair booking, customer support and Pulse AI use
+dedicated in-app screens. Razorpay payments use the Android SDK.
 
 ## Configuration
 
-Set `PRAKASH_SITE_ORIGIN` in `.env` if you need a different HTTPS storefront.
-Use `.env.example` to restore the default configuration. Only public configuration
-belongs in this file, because build-time environment values are included in the
-APK. The app does not need a Meta token or MongoDB credentials. The storefront
-backend serves the `/api/customer-app` endpoints and uses its existing WhatsApp
-OTP configuration.
+`PRAKASH_SITE_ORIGIN` in `.env` points to the HTTPS storefront. The website
+backend owns Meta and Razorpay credentials. Checkout receives a public Razorpay
+key and a server-created payment order. Payment confirmation uses the validated
+provider signature or the server's reconciliation result.
 
-## Run and build
+## Android builds
 
 ```sh
 flutter pub get
-flutter run --dart-define-from-file=.env
 flutter test
 flutter build apk --release --dart-define-from-file=.env
+PRAKASH_UNSIGNED_BUNDLE=1 flutter build appbundle --release --dart-define-from-file=.env
 ```
 
-The APK is written to `build/app/outputs/flutter-apk/app-release.apk`. The
-default local build uses Android's development signing configuration. Provision
-the project's release signing key separately before Play Store distribution.
+GitHub Actions packages the APK and AAB together. Without signing secrets the
+APK uses development signing and the AAB is unsigned. To build for Play Console,
+set the GitHub Actions secrets `PRAKASH_UPLOAD_KEYSTORE_BASE64`,
+`PRAKASH_UPLOAD_STORE_PASSWORD`, `PRAKASH_UPLOAD_KEY_ALIAS` and
+`PRAKASH_UPLOAD_KEY_PASSWORD` using the project's Play upload key. The workflow
+uses the keystore temporarily on the runner and signs both outputs.

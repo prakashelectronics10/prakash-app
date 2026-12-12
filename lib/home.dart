@@ -4,7 +4,8 @@ import 'package:flutter/material.dart';
 
 import 'catalog.dart';
 import 'data.dart';
-import 'site_page.dart';
+import 'pulse.dart';
+import 'shop_screens.dart';
 import 'ui.dart';
 
 class CatalogFeed extends StatefulWidget {
@@ -176,12 +177,18 @@ class _CatalogFeedState extends State<CatalogFeed> {
           'sourceId': slug,
         }),
       );
-    } else {
-      openSite(
-        context,
-        str(banner['title']).isEmpty ? 'Shop highlights' : str(banner['title']),
-        uri,
+    } else if (uri.path.startsWith('/learn-more') ||
+        uri.fragment == 'services') {
+      Navigator.of(context).push(
+        nativeRoute<void>(
+          Scaffold(
+            appBar: AppBar(title: const Text('Services')),
+            body: ServicesPage(widget.store),
+          ),
+        ),
       );
+    } else {
+      widget.onBrowse(null);
     }
   }
 
@@ -725,7 +732,7 @@ class ServiceDetail extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
           child: FilledButton.icon(
-            onPressed: () => openBooking(context, slug),
+            onPressed: () => openBooking(context, store, service),
             icon: const Icon(Icons.calendar_month_outlined),
             label: const Text('Book this service'),
           ),
@@ -764,8 +771,7 @@ class ServiceDetail extends StatelessWidget {
                       onPressed: () => openPulse(
                         context,
                         store: store,
-                        fragment:
-                            'service?${Uri(queryParameters: {'slug': slug, 'name': name}).query}',
+                        service: {'slug': slug, 'name': name},
                       ),
                     ),
                   ],
