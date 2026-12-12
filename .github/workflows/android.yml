@@ -53,8 +53,13 @@ jobs:
               settings.dependencyResolutionManagement.repositories.maven { url = uri(centralMirror) }
           }
           gradle.beforeProject { project ->
-              project.buildscript.repositories.maven { url = uri(centralMirror) }
-              project.repositories.maven { url = uri(centralMirror) }
+              [project.buildscript.repositories, project.repositories].each { repositories ->
+                  repositories.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).configureEach { repository ->
+                      if (repository.url?.host in ['repo.maven.apache.org', 'repo1.maven.org']) {
+                          repository.setUrl(centralMirror)
+                      }
+                  }
+              }
           }
           GRADLE
       - name: Build APK
