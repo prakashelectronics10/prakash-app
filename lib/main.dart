@@ -110,7 +110,7 @@ class _ShopShellState extends State<ShopShell> {
 
   void _browse(String? category) =>
       _select(1, category: category, resetCategory: true);
-  void _pulse() => openSite(context, 'Pulse AI', siteUri.resolve('/pulse-ai'));
+  void _pulse() => openPulse(context, store: widget.store);
 
   Widget _page(int index) {
     if (!_opened.contains(index)) return const SizedBox.shrink();

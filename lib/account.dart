@@ -19,6 +19,7 @@ class AccountPage extends StatefulWidget {
 
 class _AccountPageState extends State<AccountPage> {
   bool _busy = false;
+  bool _openingOrders = false;
   StoreState get store => widget.store;
 
   Future<void> _action(Future<void> Function() work) async {
@@ -138,7 +139,7 @@ class _AccountPageState extends State<AccountPage> {
   Widget _setting(
     IconData icon,
     String label,
-    VoidCallback onTap, {
+    VoidCallback? onTap, {
     String? subtitle,
   }) => ListTile(
     leading: Icon(icon),
@@ -278,11 +279,7 @@ class _AccountPageState extends State<AccountPage> {
                 _setting(
                   Icons.receipt_long_outlined,
                   'My orders',
-                  () => openSite(
-                    context,
-                    'My orders',
-                    siteUri.resolve('/orders'),
-                  ),
+                  store.restoring ? null : _myOrders,
                 ),
                 _setting(
                   Icons.shopping_bag_outlined,
@@ -346,11 +343,23 @@ class _AccountPageState extends State<AccountPage> {
     },
   );
 
-  void _auth(BuildContext context, bool signup) => Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => AuthPage(store: store, signup: signup),
-    ),
-  );
+  Future<void> _myOrders() async {
+    if (_openingOrders) return;
+    _openingOrders = true;
+    try {
+      if (store.token == null) await _auth(context, false);
+      if (mounted && store.token != null) await openOrders(context, store);
+    } finally {
+      _openingOrders = false;
+    }
+  }
+
+  Future<void> _auth(BuildContext context, bool signup) => Navigator.of(context)
+      .push(
+        MaterialPageRoute<void>(
+          builder: (_) => AuthPage(store: store, signup: signup),
+        ),
+      );
 }
 
 class AuthPage extends StatefulWidget {
@@ -363,6 +372,7 @@ class AuthPage extends StatefulWidget {
 
 class _AuthPageState extends State<AuthPage> {
   final _form = GlobalKey<FormState>();
+  late bool _signup = widget.signup;
   final _name = TextEditingController();
   final _phone = TextEditingController();
   final _code = TextEditingController();
@@ -429,7 +439,7 @@ class _AuthPageState extends State<AuthPage> {
           method: 'POST',
           body: {
             'phone': _phone.text.trim(),
-            if (widget.signup) 'name': _name.text.trim(),
+            if (_signup) 'name': _name.text.trim(),
             if (resend) 'challengeId': _challenge,
           },
         ),
@@ -466,9 +476,7 @@ class _AuthPageState extends State<AuthPage> {
       final navigator = Navigator.of(context);
       notify(
         context,
-        widget.signup
-            ? 'Welcome to Prakash Electronics.'
-            : 'Signed in successfully.',
+        _signup ? 'Welcome to Prakash Electronics.' : 'Signed in successfully.',
       );
       navigator.pop();
     });
@@ -514,7 +522,7 @@ class _AuthPageState extends State<AuthPage> {
                           Text(
                             verification
                                 ? 'Verify your number'
-                                : widget.signup
+                                : _signup
                                 ? 'Create your account'
                                 : 'Welcome back',
                             style: Theme.of(context).textTheme.headlineSmall
@@ -528,7 +536,7 @@ class _AuthPageState extends State<AuthPage> {
                             style: TextStyle(color: scheme.onSurfaceVariant),
                           ),
                           const SizedBox(height: 18),
-                          if (!verification && widget.signup) ...[
+                          if (!verification && _signup) ...[
                             TextFormField(
                               controller: _name,
                               enabled: !_busy,
@@ -615,6 +623,20 @@ class _AuthPageState extends State<AuthPage> {
                                         : 'Send WhatsApp code',
                                   ),
                           ),
+                          if (!verification)
+                            TextButton(
+                              onPressed: _busy
+                                  ? null
+                                  : () => setState(() {
+                                      _signup = !_signup;
+                                      _error = null;
+                                    }),
+                              child: Text(
+                                _signup
+                                    ? 'Already have an account? Sign in'
+                                    : 'New here? Create an account',
+                              ),
+                            ),
                           if (verification)
                             Row(
                               children: [

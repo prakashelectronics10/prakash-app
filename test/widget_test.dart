@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
@@ -26,6 +25,45 @@ void main() {
         InMemorySharedPreferencesAsync.empty();
     FlutterSecureStorage.setMockInitialValues({});
   });
+  testWidgets('My orders sends a guest to the WhatsApp account screen', (
+    tester,
+  ) async {
+    final client = MockClient(
+      (request) async => http.Response(
+        jsonEncode({
+          'success': true,
+          'data': {'products': [], 'items': []},
+        }),
+        200,
+        headers: {'content-type': 'application/json'},
+      ),
+    );
+    await tester.pumpWidget(
+      PrakashApp(store: StoreState(StoreApi(client: client))),
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+
+    await tester.tap(find.text('Account'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.ensureVisible(find.text('My orders'));
+    await tester.tap(find.text('My orders'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('WhatsApp number'), findsOneWidget);
+    expect(find.text('Welcome back'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('New here? Create an account'));
+    await tester.tap(find.text('New here? Create an account'));
+    await tester.pump();
+    expect(find.text('Full name'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('My orders'), findsOneWidget);
+    expect(find.text('WhatsApp number'), findsNothing);
+  });
+
   testWidgets('native catalog opens details and returns to the original tab', (
     tester,
   ) async {

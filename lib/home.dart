@@ -317,7 +317,10 @@ class _CatalogFeedState extends State<CatalogFeed> {
                     separatorBuilder: (_, index) => const SizedBox(width: 12),
                     itemBuilder: (_, index) => SizedBox(
                       width: 190,
-                      child: ServiceTile(service: services[index]),
+                      child: ServiceTile(
+                        service: services[index],
+                        store: widget.store,
+                      ),
                     ),
                   ),
                 ),
@@ -569,8 +572,9 @@ class _BannerCarouselState extends State<BannerCarousel> {
 }
 
 class ServiceTile extends StatelessWidget {
-  const ServiceTile({super.key, required this.service});
+  const ServiceTile({super.key, required this.service, required this.store});
   final Data service;
+  final StoreState store;
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -579,9 +583,11 @@ class ServiceTile extends StatelessWidget {
       borderRadius: BorderRadius.circular(20),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => Navigator.of(
-          context,
-        ).push(MaterialPageRoute<void>(builder: (_) => ServiceDetail(service))),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => ServiceDetail(service, store),
+          ),
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -691,7 +697,7 @@ class _ServicesPageState extends State<ServicesPage> {
                 ),
                 itemCount: services.length,
                 itemBuilder: (_, index) =>
-                    ServiceTile(service: services[index]),
+                    ServiceTile(service: services[index], store: widget.store),
               ),
             ),
           ],
@@ -702,8 +708,9 @@ class _ServicesPageState extends State<ServicesPage> {
 }
 
 class ServiceDetail extends StatelessWidget {
-  const ServiceDetail(this.service, {super.key});
+  const ServiceDetail(this.service, this.store, {super.key});
   final Data service;
+  final StoreState store;
   @override
   Widget build(BuildContext context) {
     final name = str(service['title']);
@@ -718,13 +725,7 @@ class ServiceDetail extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
           child: FilledButton.icon(
-            onPressed: () => openSite(
-              context,
-              'Book a service',
-              siteUri
-                  .resolve('/booking')
-                  .replace(queryParameters: {'service': slug}),
-            ),
+            onPressed: () => openBooking(context, slug),
             icon: const Icon(Icons.calendar_month_outlined),
             label: const Text('Book this service'),
           ),
@@ -760,15 +761,11 @@ class ServiceDetail extends StatelessWidget {
                     ActionChip(
                       avatar: const Icon(Icons.auto_awesome, size: 17),
                       label: const Text('Ask AI'),
-                      onPressed: () => openSite(
+                      onPressed: () => openPulse(
                         context,
-                        'Pulse AI',
-                        siteUri
-                            .resolve('/pulse-ai')
-                            .replace(
-                              fragment:
-                                  'service?${Uri(queryParameters: {'slug': slug, 'name': name}).query}',
-                            ),
+                        store: store,
+                        fragment:
+                            'service?${Uri(queryParameters: {'slug': slug, 'name': name}).query}',
                       ),
                     ),
                   ],

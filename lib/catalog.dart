@@ -187,13 +187,7 @@ class _ProductDetailState extends State<ProductDetail> {
       );
       if (!mounted) return;
       if (buy) {
-        await openSite(
-          context,
-          'Secure checkout',
-          siteUri.resolve('/checkout'),
-          cart: widget.store.cart,
-          onCartChanged: widget.store.syncCheckoutCart,
-        );
+        await openCheckout(context, widget.store);
       } else {
         notify(context, 'Added to your cart.');
       }
@@ -368,15 +362,11 @@ class _ProductDetailState extends State<ProductDetail> {
                         ActionChip(
                           avatar: const Icon(Icons.auto_awesome, size: 17),
                           label: const Text('Ask AI'),
-                          onPressed: () => openSite(
+                          onPressed: () => openPulse(
                             context,
-                            'Pulse AI',
-                            siteUri
-                                .resolve('/pulse-ai')
-                                .replace(
-                                  fragment:
-                                      'product?${Uri(queryParameters: {'id': product.id, 'collection': product.source == 'project-part' ? 'project-parts' : 'shop-products', 'name': product.name}).query}',
-                                ),
+                            store: widget.store,
+                            fragment:
+                                'product?${Uri(queryParameters: {'id': product.id, 'collection': product.source == 'project-part' ? 'project-parts' : 'shop-products', 'name': product.name}).query}',
                           ),
                         ),
                       ],
@@ -633,13 +623,7 @@ class CartScreen extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: FilledButton(
-                    onPressed: () => openSite(
-                      context,
-                      'Secure checkout',
-                      siteUri.resolve('/checkout'),
-                      cart: store.cart,
-                      onCartChanged: store.syncCheckoutCart,
-                    ),
+                    onPressed: () => openCheckout(context, store),
                     child: Text('Checkout · ${rupees(total)}'),
                   ),
                 ),

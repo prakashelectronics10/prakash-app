@@ -390,21 +390,27 @@ class StoreState extends ChangeNotifier {
   }
 
   Future<void> syncCheckoutCart(List<Data> rows) async {
-    final quantities = {
-      for (final row in rows)
-        str(row['cartId']): amount(row['quantity'])?.toInt(),
-    };
-    cart = [
-      for (final row in cart)
-        if ((quantities[str(row['cartId'])] ?? 0) > 0)
-          {
-            ...row,
-            'quantity': quantities[str(row['cartId'])]!.clamp(
-              1,
-              (row['stockQuantity'] as num).toInt(),
-            ),
-          },
-    ];
+    final items = <String, Data>{};
+    for (final row in rows) {
+      final id = str(row['cartId']);
+      final type = str(row['sourceType']);
+      final quantity = amount(row['quantity'])?.toInt() ?? 0;
+      final stock = (amount(row['stockQuantity']) ?? 99).toInt().clamp(0, 99);
+      if (id.isEmpty ||
+          str(row['productName']).isEmpty ||
+          !['shop-product', 'project-part'].contains(type) ||
+          str(row['sourceId']).isEmpty ||
+          quantity < 1 ||
+          stock < 1) {
+        continue;
+      }
+      items[id] = {
+        ...row,
+        'quantity': quantity.clamp(1, stock),
+        'stockQuantity': stock,
+      };
+    }
+    cart = items.values.toList();
     await _commitCart();
   }
 
