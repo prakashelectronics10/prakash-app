@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:prakash_app/auth.dart';
+import 'package:prakash_app/ratings.dart';
 import 'package:prakash_app/data.dart';
 import 'package:prakash_app/main.dart';
 
@@ -200,6 +200,13 @@ void main() {
                       'slug': 'related',
                       'name': 'Related LED lamp',
                     },
+                    for (var index = 2; index <= 4; index++)
+                      {
+                        ...product,
+                        '_id': 'next-$index',
+                        'slug': 'next-$index',
+                        'name': 'Related light $index',
+                      },
                   ]
                 : [product],
             'pages': 1,
@@ -243,17 +250,42 @@ void main() {
       await tester.tap(find.text('View more'));
       await tester.pump();
       expect(find.text('View less'), findsOneWidget);
+      final scroll = find
+          .descendant(of: list, matching: find.byType(Scrollable))
+          .first;
+      await tester.scrollUntilVisible(
+        find.text('Ratings and reviews'),
+        220,
+        scrollable: scroll,
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Ratings and reviews'), findsOneWidget);
+      expect(find.byType(StarRate), findsOneWidget);
+      expect(find.text('Great light'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Related products'),
-        420,
-        scrollable: find
-            .descendant(of: list, matching: find.byType(Scrollable))
-            .first,
+        260,
+        scrollable: scroll,
       );
-      await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Related LED lamp'), findsOneWidget);
-      expect(find.text('Ratings and reviews'), findsOneWidget);
+      final grid = tester.widget<GridView>(
+        find.byKey(const ValueKey('related-products')),
+      );
+      expect(grid.scrollDirection, Axis.vertical);
+      expect(grid.physics, isA<NeverScrollableScrollPhysics>());
+      expect(
+        (grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount)
+            .crossAxisCount,
+        2,
+      );
+      final first = tester.getTopLeft(find.text('Related LED lamp'));
+      final second = tester.getTopLeft(find.text('Related light 2'));
+      final third = tester.getTopLeft(find.text('Related light 3'));
+      expect(second.dy, first.dy);
+      expect(second.dx, greaterThan(first.dx));
+      expect(third.dx, first.dx);
+      expect(third.dy, greaterThan(first.dy));
     },
   );
 }

@@ -231,70 +231,78 @@ class _CatalogFeedState extends State<CatalogFeed> {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 9),
-      child: Row(
-        children: [
-          Expanded(
-            child: TextField(
-              controller: widget.home ? null : _search,
-              focusNode: widget.home ? null : _searchFocus,
-              readOnly: widget.home,
-              onTap: widget.home ? widget.onSearch : null,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                hintText: 'Search products',
-                prefixIcon: const Icon(Icons.search_rounded),
-                contentPadding: const EdgeInsets.symmetric(vertical: 13),
-                suffixIcon: widget.home
-                    ? null
-                    : ValueListenableBuilder(
-                        valueListenable: _search,
-                        builder: (_, value, _) => value.text.isEmpty
-                            ? const SizedBox.shrink()
-                            : IconButton(
-                                tooltip: 'Clear search',
-                                onPressed: () {
-                                  _search.clear();
-                                  _submitSearch('');
-                                },
-                                icon: const Icon(Icons.close),
-                              ),
-                      ),
+      child: Glass(
+        radius: 19,
+        child: Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: widget.home ? null : _search,
+                focusNode: widget.home ? null : _searchFocus,
+                readOnly: widget.home,
+                onTap: widget.home ? widget.onSearch : null,
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  hintText: 'Search products',
+                  prefixIcon: Icon(Icons.search_rounded, color: scheme.primary),
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 13),
+                  suffixIcon: widget.home
+                      ? null
+                      : ValueListenableBuilder(
+                          valueListenable: _search,
+                          builder: (_, value, _) => value.text.isEmpty
+                              ? const SizedBox.shrink()
+                              : IconButton(
+                                  tooltip: 'Clear search',
+                                  onPressed: () {
+                                    _search.clear();
+                                    _submitSearch('');
+                                  },
+                                  icon: const Icon(Icons.close),
+                                ),
+                        ),
+                ),
+                onSubmitted: _submitSearch,
+                onChanged: (value) {
+                  _debounce?.cancel();
+                  _debounce = Timer(
+                    const Duration(milliseconds: 320),
+                    () => _submitSearch(value),
+                  );
+                },
               ),
-              onSubmitted: _submitSearch,
-              onChanged: (value) {
-                _debounce?.cancel();
-                _debounce = Timer(
-                  const Duration(milliseconds: 320),
-                  () => _submitSearch(value),
-                );
-              },
             ),
-          ),
-          if (!widget.home) ...[
-            const SizedBox(width: 9),
-            Tooltip(
-              message: 'Open filters',
-              child: FilledButton.tonalIcon(
-                onPressed: _showFilters,
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 49),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  backgroundColor: count == 0 ? scheme.surface : null,
-                  side: BorderSide(color: scheme.outlineVariant),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
+            if (!widget.home) ...[
+              Padding(
+                padding: const EdgeInsets.all(4),
+                child: IconButton.filledTonal(
+                  tooltip: 'Open filters',
+                  onPressed: _showFilters,
+                  style: IconButton.styleFrom(
+                    backgroundColor: count == 0
+                        ? scheme.primary.withValues(alpha: .08)
+                        : scheme.primary,
+                    foregroundColor: count == 0
+                        ? scheme.primary
+                        : scheme.onPrimary,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(15),
+                    ),
+                  ),
+                  icon: Badge(
+                    isLabelVisible: count > 0,
+                    label: Text('$count'),
+                    child: const Icon(Icons.tune_rounded, size: 20),
                   ),
                 ),
-                icon: Badge(
-                  isLabelVisible: count > 0,
-                  label: Text('$count'),
-                  child: const Icon(Icons.tune_rounded, size: 19),
-                ),
-                label: const Text('Filter'),
               ),
-            ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

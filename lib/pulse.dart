@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -724,7 +723,11 @@ class _PulseScreenState extends State<PulseScreen> {
         if (mounted) _openProduct(product.data);
         return;
       }
-      await widget.store.add(product, qty: 1);
+      if (widget.store.inCart(product)) {
+        if (mounted) showCart(context, widget.store);
+        return;
+      }
+      await widget.store.add(product, qty: 1, keepQuantity: true);
       if (mounted) notify(context, 'Added to your cart.');
     } catch (error) {
       if (mounted) notify(context, errorText(error));

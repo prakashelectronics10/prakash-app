@@ -1,11 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 
-import 'auth.dart';
+import 'address.dart';
 import 'data.dart';
 import 'policies.dart';
 import 'ui.dart';
@@ -61,20 +60,11 @@ class CustomerForm extends StatefulWidget {
 class _CustomerFormState extends State<CustomerForm> {
   final _form = GlobalKey<FormState>();
   late final _fields = {
-    for (final id in [
-      'name',
-      'phone',
-      'whatsapp',
-      'address',
-      'pincode',
-      'landmark',
-      'email',
-      'message',
-    ])
+    for (final id in ['name', 'phone', 'email', 'message'])
       id: TextEditingController(
         text: switch (id) {
           'name' => str(widget.store.profile?['name']),
-          'phone' || 'whatsapp' => str(widget.store.profile?['phone']),
+          'phone' => str(widget.store.profile?['phone']),
           _ => '',
         },
       ),
@@ -101,6 +91,11 @@ class _CustomerFormState extends State<CustomerForm> {
 
   Future<void> _submit() async {
     if (_busy || !_form.currentState!.validate()) return;
+    final address = widget.store.address;
+    if (_booking && address.isEmpty) {
+      if (!widget.store.restoring) await editAddress(context, widget.store);
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -114,12 +109,12 @@ class _CustomerFormState extends State<CustomerForm> {
               )
               ..followRedirects = false
               ..fields.addAll({
-                'fullName': _value('name'),
-                'phoneNumber': indianMobile(_value('phone')),
-                'whatsappNumber': indianMobile(_value('whatsapp')),
-                'address': _value('address'),
-                'pincode': _value('pincode'),
-                'landmark': _value('landmark'),
+                'fullName': str(address['name']),
+                'phoneNumber': str(address['phone']),
+                'whatsappNumber': str(address['whatsappNumber']),
+                'address': str(address['address']),
+                'pincode': str(address['pincode']),
+                'landmark': str(address['landmark']),
                 'serviceSlug': str(widget.service?['slug']),
                 'repairType': str(widget.service?['title']),
                 'message': _value('message'),
@@ -172,28 +167,20 @@ class _CustomerFormState extends State<CustomerForm> {
       controller: _fields[id],
       maxLines: lines,
       enabled: !_busy,
-      keyboardType: ['phone', 'whatsapp'].contains(id)
+      keyboardType: id == 'phone'
           ? TextInputType.phone
-          : id == 'pincode'
-          ? TextInputType.number
           : id == 'email'
           ? TextInputType.emailAddress
+          : lines > 1
+          ? TextInputType.multiline
           : TextInputType.text,
-      inputFormatters: id == 'pincode'
-          ? [
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(6),
-            ]
-          : null,
       decoration: InputDecoration(labelText: label),
       validator: (value) {
         final text = value?.trim() ?? '';
-        if (['phone', 'whatsapp'].contains(id))
+        if (id == 'phone')
           return validMobile(text)
               ? null
               : 'Enter a valid Indian mobile number.';
-        if (id == 'pincode')
-          return text.length == 6 ? null : 'Enter a six-digit pincode.';
         if (required && text.isEmpty) return 'This field is required.';
         return null;
       },
@@ -234,15 +221,14 @@ class _CustomerFormState extends State<CustomerForm> {
                   ? Icons.handyman_outlined
                   : Icons.support_agent_outlined,
             ),
-            _field('name', 'Full name'),
-            _field('phone', 'Phone number'),
             if (_booking) ...[
-              _field('whatsapp', 'WhatsApp number'),
-              _field('address', 'Service address', lines: 2),
-              _field('pincode', 'Pincode'),
-              _field('landmark', 'Landmark (optional)', required: false),
-            ] else
+              AddressCard(store: widget.store, enabled: !_busy),
+              const SizedBox(height: 16),
+            ] else ...[
+              _field('name', 'Full name'),
+              _field('phone', 'Phone number'),
               _field('email', 'Email (optional)', required: false),
+            ],
             _field(
               'message',
               _booking ? 'Describe the issue (optional)' : 'Message',
@@ -261,11 +247,22 @@ class _CustomerFormState extends State<CustomerForm> {
               ),
             if (_error != null) FormNotice(_error!),
             const SizedBox(height: 12),
-            FilledButton(
-              onPressed: _busy ? null : _submit,
-              child: _busy
-                  ? const ButtonProgress()
-                  : Text(_booking ? 'Request booking' : 'Send message'),
+            ListenableBuilder(
+              listenable: widget.store,
+              builder: (context, _) => FilledButton(
+                onPressed: _busy || (_booking && widget.store.restoring)
+                    ? null
+                    : _submit,
+                child: _busy
+                    ? const ButtonProgress()
+                    : Text(
+                        !_booking
+                            ? 'Send message'
+                            : widget.store.address.isEmpty
+                            ? 'Add service address'
+                            : 'Request booking',
+                      ),
+              ),
             ),
           ],
         ],

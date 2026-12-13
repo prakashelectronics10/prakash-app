@@ -1,11 +1,10 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
-import 'auth.dart';
+import 'address.dart';
 import 'data.dart';
 import 'ui.dart';
 
@@ -38,16 +37,6 @@ Future<Data> _ordersAuth(StoreState store) async {
   }
 }
 
-const _fields = <(String, String, IconData)>[
-  ('name', 'Full name', Icons.person_outline),
-  ('phone', 'Phone number', Icons.phone_outlined),
-  ('whatsappNumber', 'WhatsApp number', Icons.chat_bubble_outline),
-  ('address', 'Delivery address', Icons.location_on_outlined),
-  ('pincode', 'Pincode', Icons.pin_outlined),
-  ('landmark', 'Landmark (optional)', Icons.place_outlined),
-  ('message', 'Delivery note (optional)', Icons.notes_rounded),
-];
-
 class CheckoutScreen extends StatefulWidget {
   const CheckoutScreen({super.key, required this.store, this.orderId = ''});
   final StoreState store;
@@ -58,18 +47,8 @@ class CheckoutScreen extends StatefulWidget {
 }
 
 class _CheckoutScreenState extends State<CheckoutScreen> {
-  final _form = GlobalKey<FormState>();
   final _coupon = TextEditingController();
-  late final _fieldsInput = {
-    for (final (key, _, _) in _fields)
-      key: TextEditingController(
-        text: switch (key) {
-          'name' => str(widget.store.profile?['name']),
-          'phone' || 'whatsappNumber' => str(widget.store.profile?['phone']),
-          _ => '',
-        },
-      ),
-  };
+  final _note = TextEditingController();
   late final List<Data> _items = widget.store.cart
       .map((row) => {...row})
       .toList();
@@ -219,16 +198,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   Future<void> _pay() async {
     if (_working) return;
-    if (_session == null && !_retrying && !_form.currentState!.validate())
+    if (_session == null && !_retrying && widget.store.address.isEmpty) {
+      if (!widget.store.restoring) await editAddress(context, widget.store);
       return;
+    }
     final hadSession = _session != null;
     await _work(() async {
       if (_session == null) {
         final customer = {
-          for (final entry in _fieldsInput.entries)
-            entry.key: ['phone', 'whatsappNumber'].contains(entry.key)
-                ? indianMobile(entry.value.text)
-                : entry.value.text.trim(),
+          ...widget.store.address,
+          'message': _note.text.trim(),
         };
         final payment = await _post('/orders/payment', {
           'items': _items,
@@ -252,8 +231,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       final response =
           await _razorpay.invokeMapMethod<String, dynamic>('checkout', {
             ...session,
-            'contact': indianMobile(_fieldsInput['phone']!.text),
-            'name': _fieldsInput['name']!.text.trim(),
+            'contact': str(
+              widget.store.address['phone'] ?? widget.store.profile?['phone'],
+            ),
+            'name': str(
+              widget.store.address['name'] ?? widget.store.profile?['name'],
+            ),
           }) ??
           {};
       if (str(response['paymentId']).isNotEmpty &&
@@ -280,48 +263,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   @override
   void dispose() {
-    for (final value in _fieldsInput.values) {
-      value.dispose();
-    }
+    _note.dispose();
     _coupon.dispose();
     super.dispose();
   }
-
-  Widget _input(String key, String label, IconData icon) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: TextFormField(
-      controller: _fieldsInput[key],
-      enabled: !_working,
-      maxLines: key == 'address' ? 2 : 1,
-      keyboardType: ['phone', 'whatsappNumber'].contains(key)
-          ? TextInputType.phone
-          : key == 'pincode'
-          ? TextInputType.number
-          : TextInputType.text,
-      inputFormatters: key == 'pincode'
-          ? [
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(6),
-            ]
-          : null,
-      decoration: InputDecoration(
-        labelText: label,
-        prefixIcon: Icon(icon, size: 20),
-      ),
-      validator: (value) {
-        final input = value?.trim() ?? '';
-        if (['phone', 'whatsappNumber'].contains(key))
-          return validMobile(input)
-              ? null
-              : 'Enter a valid Indian mobile number.';
-        if (key == 'pincode')
-          return input.length == 6 ? null : 'Enter a six-digit pincode.';
-        if (['name', 'address'].contains(key) && input.isEmpty)
-          return 'This field is required.';
-        return null;
-      },
-    ),
-  );
 
   @override
   Widget build(BuildContext context) {
@@ -385,13 +330,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 title: 'Delivery details',
                 icon: Icons.local_shipping_outlined,
               ),
-              Form(
-                key: _form,
-                child: Column(
-                  children: [
-                    for (final (key, label, icon) in _fields)
-                      _input(key, label, icon),
-                  ],
+              AddressCard(store: widget.store, enabled: !_working),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _note,
+                enabled: !_working,
+                inputFormatters: [LengthLimitingTextInputFormatter(1000)],
+                decoration: const InputDecoration(
+                  labelText: 'Delivery note (optional)',
+                  prefixIcon: Icon(Icons.notes_rounded, size: 20),
                 ),
               ),
               const SizedBox(height: 14),
@@ -402,6 +349,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               for (final row in mapsOf(quote?['items']))
                 ListTile(
                   contentPadding: EdgeInsets.zero,
+                  leading: _OrderPhoto(row),
                   title: Text(str(row['productName'])),
                   subtitle: Text(
                     'Qty ${row['quantity']} ${str(row['variantSummary'])}',
@@ -457,14 +405,27 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 result == null &&
                 !_providerPending) ...[
               const SizedBox(height: 20),
-              FilledButton.icon(
-                onPressed: _working ? null : _pay,
-                icon: const Icon(Icons.lock_outline, size: 18),
-                label: Text('Pay ${rupees(total)} with Razorpay'),
+              ListenableBuilder(
+                listenable: widget.store,
+                builder: (_, _) {
+                  final missing = showForm && widget.store.address.isEmpty;
+                  return FilledButton.icon(
+                    onPressed: _working || widget.store.restoring ? null : _pay,
+                    icon: Icon(
+                      missing ? Icons.location_on_outlined : Icons.lock_outline,
+                      size: 18,
+                    ),
+                    label: Text(
+                      missing
+                          ? 'Add delivery address'
+                          : 'Pay ${rupees(total)} with Razorpay',
+                    ),
+                  );
+                },
               ),
               const SizedBox(height: 8),
               const Text(
-                'Payment is confirmed after the server verifies it.',
+                'Review your address and items before paying. Paid orders are final.',
                 textAlign: TextAlign.center,
               ),
             ],
@@ -540,11 +501,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
               child: const Text('Retry'),
             ),
           for (final order in _orders)
-            Card(
-              child: ListTile(
-                title: Text(str(order['orderId'])),
-                subtitle: Text(orderLabel(order['orderStatus'])),
-                trailing: Text(rupees(amount(order['total']) ?? 0)),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: _OrderCard(
+                order: order,
                 onTap: () async {
                   await Navigator.of(context).push(
                     nativeRoute<void>(
@@ -554,13 +514,19 @@ class _OrdersScreenState extends State<OrdersScreen> {
                           children: [
                             OrderSummary(order: order),
                             if (order['canPay'] == true)
-                              FilledButton(
-                                onPressed: () => openCheckout(
-                                  context,
-                                  widget.store,
-                                  orderId: str(order['orderId']),
+                              Builder(
+                                builder: (detailsContext) => FilledButton(
+                                  onPressed: () async {
+                                    await openCheckout(
+                                      detailsContext,
+                                      widget.store,
+                                      orderId: str(order['orderId']),
+                                    );
+                                    if (detailsContext.mounted)
+                                      Navigator.pop(detailsContext);
+                                  },
+                                  child: const Text('Continue payment'),
                                 ),
-                                child: const Text('Continue payment'),
                               ),
                           ],
                         ),
@@ -594,32 +560,29 @@ class OrderSummary extends StatelessWidget {
   final Data order;
   @override
   Widget build(BuildContext context) {
-    final total = amount(order['total']);
     final invoice = str(order['invoiceDownloadUrl']);
+    final customer = mapOf(order['customer']);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.receipt_long_outlined),
-          title: Text(str(order['orderId'])),
-          subtitle: Text(
-            orderLabel(order['orderStatus'] ?? order['paymentStatus']),
-          ),
-          trailing: total == null ? null : Text(rupees(total)),
-        ),
-        for (final item in mapsOf(order['items']))
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(str(item['productName'])),
-            trailing: Text('×${item['quantity']}'),
-          ),
-        if (str(mapOf(order['customer'])['address']).isNotEmpty)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.location_on_outlined),
-            title: const Text('Delivery address'),
-            subtitle: Text(str(mapOf(order['customer'])['address'])),
+        _OrderCard(order: order),
+        const SizedBox(height: 14),
+        if (str(customer['address']).isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: Glass(
+              child: ListTile(
+                contentPadding: const EdgeInsets.all(14),
+                leading: const IconTile(Icons.location_on_outlined),
+                title: const Text('Delivery address'),
+                subtitle: Text(
+                  [
+                    str(customer['name']),
+                    addressLine(customer),
+                  ].where((v) => v.isNotEmpty).join('\n'),
+                ),
+              ),
+            ),
           ),
         if (invoice.isNotEmpty)
           OutlinedButton.icon(
@@ -651,4 +614,201 @@ Future<Uint8List> downloadInvoice(String path) async {
     throw const ApiError('Open My orders for a fresh invoice link.');
   }
   return StoreApi().invoice(path);
+}
+
+class _OrderPhoto extends StatelessWidget {
+  const _OrderPhoto(this.item);
+  final Data item;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(12),
+    child: SizedBox.square(
+      dimension: 54,
+      child: ColoredBox(
+        color: Colors.white,
+        child: NetworkPicture(
+          str(item['productImageUrl'] ?? item['imageUrl']),
+          small: true,
+          fit: BoxFit.contain,
+        ),
+      ),
+    ),
+  );
+}
+
+class _OrderCard extends StatelessWidget {
+  const _OrderCard({required this.order, this.onTap});
+  final Data order;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final items = mapsOf(order['items']);
+    final visible = onTap == null ? items : items.take(2);
+    final total = amount(order['total']);
+    final date = DateTime.tryParse(str(order['placedAt']));
+    final status = str(order['orderStatus'] ?? order['paymentStatus']);
+    final color = switch (status) {
+      'delivered' || 'paid' =>
+        theme.brightness == Brightness.dark
+            ? const Color(0xff77e6be)
+            : const Color(0xff087853),
+      'awaiting_payment' || 'failed' =>
+        theme.brightness == Brightness.dark
+            ? const Color(0xffffd895)
+            : const Color(0xff9e5707),
+      _ => scheme.primary,
+    };
+    return Glass(
+      blur: onTap == null,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 10,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      str(order['orderId']),
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: color.withValues(alpha: .1),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        child: Text(
+                          orderLabel(status),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: color,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (date != null)
+                Text(
+                  MaterialLocalizations.of(context)
+                      .formatShortDate(date.toLocal()),
+                  style: theme.textTheme.bodySmall,
+                ),
+              if (items.isNotEmpty) const Divider(height: 24),
+              for (final item in visible)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Row(
+                    children: [
+                      _OrderPhoto(item),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              str(item['productName']),
+                              maxLines: onTap == null ? null : 2,
+                              overflow: onTap == null
+                                  ? null
+                                  : TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              [
+                                'Qty ${item['quantity'] ?? 1}',
+                                if (str(item['variantSummary']).isNotEmpty)
+                                  str(item['variantSummary']),
+                              ].join(' · '),
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (onTap == null)
+                        if (amount(
+                              item['discountedLineTotal'] ?? item['lineTotal'],
+                            )
+                            case final price?)
+                          Flexible(
+                            child: Text(
+                              rupees(price),
+                              textAlign: TextAlign.end,
+                            ),
+                          ),
+                    ],
+                  ),
+                ),
+              if (items.length > visible.length)
+                Text(
+                  '+ ${items.length - visible.length} more',
+                  style: TextStyle(color: scheme.primary),
+                ),
+              if (onTap == null) ...[
+                for (final charge in mapsOf(order['additionalCharges']))
+                  _cost(str(charge['name']), amount(charge['amount']) ?? 0),
+                if ((amount(order['discountTotal']) ?? 0) > 0)
+                  Text(
+                    'You saved ${rupees(amount(order['discountTotal'])!)}',
+                    style: TextStyle(color: scheme.primary),
+                  ),
+              ],
+              const Divider(height: 22),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      orderLabel(order['paymentStatus']),
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                  if (total != null)
+                    Expanded(
+                      child: Text(
+                        rupees(total),
+                        textAlign: TextAlign.end,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  if (onTap != null)
+                    Icon(Icons.chevron_right_rounded, color: scheme.primary),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _cost(String label, double value) => Row(
+    children: [
+      Expanded(child: Text(label)),
+      Text(rupees(value)),
+    ],
+  );
 }

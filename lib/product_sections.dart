@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'data.dart';
+import 'ratings.dart';
 import 'ui.dart';
 
 class ProductDetailSection extends StatelessWidget {
@@ -10,18 +11,8 @@ class ProductDetailSection extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      const SizedBox(height: 10),
-      Divider(
-        height: 8,
-        thickness: 8,
-        color: Theme.of(context).colorScheme.surfaceContainerHighest,
-      ),
-      Padding(padding: const EdgeInsets.fromLTRB(17, 19, 17, 16), child: child),
-    ],
-  );
+  Widget build(BuildContext context) =>
+      Padding(padding: const EdgeInsets.fromLTRB(16, 20, 16, 0), child: child);
 }
 
 class ProductInformation extends StatefulWidget {
@@ -383,7 +374,20 @@ class _ProductReviewsState extends State<ProductReviews> {
     }
   }
 
+  int _selected = 0;
   Future<void> _rate(int rating) async {
+    if (_selected != 0) return;
+    setState(() {
+      _selected = rating;
+      _submitted = false;
+    });
+    if (!MediaQuery.disableAnimationsOf(context)) {
+      await Future<void>.delayed(const Duration(milliseconds: 360));
+    }
+    if (!mounted || ModalRoute.of(context)?.isCurrent == false) {
+      if (mounted) setState(() => _selected = 0);
+      return;
+    }
     final submitted = await showModalBottomSheet<bool>(
       context: context,
       showDragHandle: true,
@@ -393,106 +397,97 @@ class _ProductReviewsState extends State<ProductReviews> {
       builder: (_) => _ReviewForm(
         api: widget.store.api,
         endpoint: _endpoint,
-        product: widget.product.name,
+        product: widget.product,
         rating: rating,
       ),
     );
-    if (mounted && submitted == true) {
+    if (!mounted) return;
+    setState(() => _selected = 0);
+    if (submitted == true) {
       setState(() => _submitted = true);
       unawaited(_load());
     }
   }
 
-  Widget _stars(int rating, {ValueChanged<int>? onTap}) => Wrap(
-    spacing: onTap == null ? 1 : 3,
-    children: [
-      for (var i = 1; i <= 5; i++)
-        if (onTap != null)
-          IconButton(
-            tooltip: 'Rate $i ${i == 1 ? 'star' : 'stars'}',
-            onPressed: () => onTap(i),
-            icon: Icon(
-              i <= rating ? Icons.star_rounded : Icons.star_border_rounded,
-              color: const Color(0xffbd790f),
-            ),
-          )
-        else
-          Icon(
-            i <= rating ? Icons.star_rounded : Icons.star_border_rounded,
-            color: const Color(0xffbd790f),
-            size: 17,
-          ),
-    ],
-  );
-
   Widget _ratingSummary(BuildContext context, int total, double average) {
-    final scheme = Theme.of(context).colorScheme;
     final distribution = {
       for (final row in mapsOf(_summary['distribution']))
         amount(row['rating'])?.toInt(): (amount(row['count']) ?? 0).toInt(),
     };
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        borderRadius: BorderRadius.circular(17),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
+    final overall = Column(
+      children: [
+        Text(
+          average.toStringAsFixed(1),
+          style: const TextStyle(
+            fontSize: 36,
+            fontWeight: FontWeight.w800,
+            height: 1.1,
+          ),
+        ),
+        const SizedBox(height: 7),
+        RatingStars(double.parse(average.toStringAsFixed(1))),
+        const SizedBox(height: 6),
+        Text(
+          'Based on $total ${total == 1 ? 'rating' : 'ratings'}',
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
+    );
+    final bars = Column(
+      children: [
+        for (var star = 5; star >= 1; star--)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Row(
+              children: [
+                Text('$star'),
+                const SizedBox(width: 3),
+                const Icon(Icons.star_outline_rounded, size: 14),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: LinearProgressIndicator(
+                    value: ((distribution[star] ?? 0) / total).clamp(0.0, 1.0),
+                    minHeight: 7,
+                    borderRadius: BorderRadius.circular(7),
+                    color: const Color(0xffe7a52d),
+                    backgroundColor:
+                        Theme.of(context).brightness == Brightness.dark
+                        ? const Color(0xff394a64)
+                        : const Color(0xffe8eef5),
+                    semanticsLabel: '$star-star ratings',
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: MediaQuery.textScalerOf(context)
+                      .scale(9.0 * total.toString().length + 6),
+                  child: Text(
+                    '${distribution[star] ?? 0}',
+                    textAlign: TextAlign.end,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+    return Glass(
+      radius: 16,
+      blur: false,
       child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            Expanded(
-              flex: 4,
-              child: Column(
-                children: [
-                  Text(
-                    average.toStringAsFixed(1),
-                    style: const TextStyle(
-                      fontSize: 34,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  _stars(average.round()),
-                  const SizedBox(height: 4),
-                  Text(
-                    '$total ${total == 1 ? 'rating' : 'ratings'}',
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              flex: 6,
-              child: Column(
-                children: [
-                  for (var star = 5; star >= 1; star--)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 3),
-                      child: Row(
-                        children: [
-                          Text('$star'),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: LinearProgressIndicator(
-                              value: ((distribution[star] ?? 0) / total).clamp(
-                                0.0,
-                                1.0,
-                              ),
-                              minHeight: 5,
-                              borderRadius: BorderRadius.circular(5),
-                              semanticsLabel: '$star-star ratings',
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Text('${distribution[star] ?? 0}'),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
+        padding: const EdgeInsets.all(16),
+        child: LayoutBuilder(
+          builder: (_, box) =>
+              box.maxWidth < MediaQuery.textScalerOf(context).scale(310)
+              ? Column(spacing: 12, children: [overall, bars])
+              : Row(
+                  spacing: 16,
+                  children: [
+                    Expanded(flex: 4, child: overall),
+                    Expanded(flex: 6, child: bars),
+                  ],
+                ),
         ),
       ),
     );
@@ -518,14 +513,32 @@ class _ProductReviewsState extends State<ProductReviews> {
         if (_loading && _page == 0)
           const ContentSkeleton(rows: 3)
         else ...[
-          const SizedBox(height: 8),
-          Text(
-            total == 0
-                ? 'Be the first to rate this product'
-                : 'Rate this product',
-            style: theme.textTheme.titleSmall,
+          const SizedBox(height: 12),
+          Glass(
+            radius: 16,
+            blur: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 17),
+              child: Column(
+                children: [
+                  Text(
+                    total == 0
+                        ? 'Be the first to rate the product'
+                        : 'Rate this product',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  StarRate(
+                    value: _selected,
+                    onChanged: _selected == 0 ? _rate : null,
+                  ),
+                ],
+              ),
+            ),
           ),
-          _stars(0, onTap: _rate),
         ],
         if (_submitted)
           Text(
@@ -542,48 +555,54 @@ class _ProductReviewsState extends State<ProductReviews> {
           ),
           const SizedBox(height: 8),
           for (final review in _reviews)
-            Card.outlined(
-              margin: const EdgeInsets.only(bottom: 8),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            str(review['displayName']).isEmpty
-                                ? 'Customer'
-                                : str(review['displayName']),
-                            style: const TextStyle(fontWeight: FontWeight.w800),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Glass(
+                radius: 16,
+                blur: false,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              str(review['displayName']).isEmpty
+                                  ? 'Customer'
+                                  : str(review['displayName']),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 6),
-                        Tooltip(
-                          message: 'Verified buyer',
-                          child: Icon(
-                            Icons.verified,
-                            color: scheme.primary,
-                            size: 15,
+                          const SizedBox(width: 6),
+                          Tooltip(
+                            message: 'Verified buyer',
+                            child: Icon(
+                              Icons.verified,
+                              color: scheme.primary,
+                              size: 15,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    if (DateTime.tryParse(str(review['createdAt']))
-                        case final date?)
-                      Text(
-                        MaterialLocalizations.of(context)
-                            .formatMediumDate(date.toLocal()),
-                        style: theme.textTheme.labelSmall,
+                        ],
                       ),
-                    const SizedBox(height: 5),
-                    _stars((amount(review['rating']) ?? 0).toInt()),
-                    if (str(review['review']).isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Text(str(review['review'])),
+                      if (DateTime.tryParse(str(review['createdAt']))
+                          case final date?)
+                        Text(
+                          MaterialLocalizations.of(context)
+                              .formatMediumDate(date.toLocal()),
+                          style: theme.textTheme.labelSmall,
+                        ),
+                      const SizedBox(height: 5),
+                      RatingStars(amount(review['rating']) ?? 0),
+                      if (str(review['review']).isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text(str(review['review'])),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -619,7 +638,7 @@ class _ReviewForm extends StatefulWidget {
   });
   final StoreApi api;
   final String endpoint;
-  final String product;
+  final Product product;
   final int rating;
 
   @override
@@ -690,37 +709,57 @@ class _ReviewFormState extends State<_ReviewForm> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            _verified ? 'Write a review' : 'Verify your purchase',
-            style: Theme.of(context).textTheme.titleLarge,
+          Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox.square(
+                  dimension: 52,
+                  child: NetworkPicture(widget.product.image, small: true),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Rate this product',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    Text(
+                      widget.product.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 5),
-          Text(widget.product),
           const SizedBox(height: 14),
           if (!_verified)
             TextField(
               controller: _order,
               enabled: !_busy,
               textInputAction: TextInputAction.done,
-              decoration: const InputDecoration(labelText: 'Order ID'),
+              decoration: const InputDecoration(
+                labelText: 'Order ID',
+                helperText: 'Find it in your order confirmation.',
+                helperMaxLines: 2,
+              ),
               onSubmitted: (_) => _submit(),
             )
           else ...[
-            Wrap(
-              children: [
-                for (var i = 1; i <= 5; i++)
-                  IconButton(
-                    tooltip: '$i ${i == 1 ? 'star' : 'stars'}',
-                    onPressed: _busy ? null : () => setState(() => _rating = i),
-                    icon: Icon(
-                      i <= _rating
-                          ? Icons.star_rounded
-                          : Icons.star_border_rounded,
-                      color: const Color(0xffbd790f),
-                    ),
-                  ),
-              ],
+            const Center(child: Text('Purchase verified')),
+            const SizedBox(height: 14),
+            StarRate(
+              value: _rating,
+              onChanged: _busy
+                  ? null
+                  : (value) => setState(() => _rating = value),
             ),
+            const SizedBox(height: 16),
             TextField(
               controller: _review,
               enabled: !_busy,

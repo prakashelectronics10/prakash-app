@@ -20,6 +20,7 @@ class PrakashApp extends StatelessWidget {
   ThemeData _theme(Brightness brightness) {
     final scheme = ColorScheme.fromSeed(
       seedColor: blue,
+      primary: brightness == Brightness.dark ? const Color(0xffa8c8ff) : blue,
       brightness: brightness,
     );
     final dark = brightness == Brightness.dark;
@@ -37,6 +38,7 @@ class PrakashApp extends StatelessWidget {
         foregroundColor: dark ? Colors.white : navy,
         centerTitle: false,
         titleTextStyle: TextStyle(
+          fontFamily: 'Roboto',
           fontSize: 18,
           fontWeight: FontWeight.w800,
           color: dark ? Colors.white : navy,
@@ -44,7 +46,16 @@ class PrakashApp extends StatelessWidget {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: scheme.surface,
+        fillColor: scheme.surface.withValues(alpha: .78),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 15,
+          vertical: 15,
+        ),
+        prefixIconColor: scheme.onSurfaceVariant,
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: scheme.primary, width: 1.6),
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
           borderSide: BorderSide(color: scheme.outlineVariant),
@@ -56,12 +67,26 @@ class PrakashApp extends StatelessWidget {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          textStyle: const TextStyle(
+            fontFamily: 'Roboto',
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+          ),
           padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
           minimumSize: const Size(0, 48),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 48),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          side: BorderSide(color: scheme.primary.withValues(alpha: .32)),
+        ),
       ),
     );
   }
@@ -190,6 +215,12 @@ class _ShopShellState extends State<ShopShell> {
                 )
               : Text(_tabs[_tab].$1),
           actions: [
+            if (_tab == 3)
+              IconButton(
+                tooltip: 'Pulse AI',
+                onPressed: _pulse,
+                icon: const PulseOrbArt(size: 34),
+              ),
             IconButton(
               tooltip: 'Cart',
               onPressed: () => showCart(context, widget.store),
@@ -202,105 +233,108 @@ class _ShopShellState extends State<ShopShell> {
             const SizedBox(width: 4),
           ],
         ),
-        body: Stack(
-          children: [
-            Positioned.fill(
-              child: IndexedStack(
-                index: _tab,
-                children: List.generate(4, _page),
+        body: StoreBackdrop(
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: IndexedStack(
+                  index: _tab,
+                  children: List.generate(4, _page),
+                ),
               ),
-            ),
-            AnimatedPositioned(
-              duration: duration,
-              curve: Curves.easeOutCubic,
-              right: 17,
-              bottom: bottom + (_hideFooter ? 16 : 88),
-              child: PulseOrb(onTap: _pulse),
-            ),
-            Positioned(
-              left: 14,
-              right: 14,
-              bottom: bottom + 12,
-              child: AnimatedSlide(
-                duration: duration,
-                curve: Curves.easeOutCubic,
-                offset: _hideFooter
-                    ? Offset(0, (bottom + 88) / 64)
-                    : Offset.zero,
-                child: IgnorePointer(
-                  ignoring: _hideFooter,
-                  child: ExcludeSemantics(
-                    excluding: _hideFooter,
-                    child: Glass(
-                      radius: 35,
-                      floating: true,
-                      child: SizedBox(
-                        height: 64,
-                        child: Row(
-                          children: [
-                            for (var i = 0; i < _tabs.length; i++)
-                              Expanded(
-                                child: Semantics(
-                                  selected: _tab == i,
-                                  button: true,
-                                  label: _tabs[i].$1,
-                                  child: InkWell(
-                                    onTap: () => _select(i),
-                                    customBorder: const StadiumBorder(),
-                                    child: Column(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        AnimatedContainer(
-                                          duration: duration,
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 14,
-                                            vertical: 4,
+              if (_tab != 3)
+                AnimatedPositioned(
+                  duration: duration,
+                  curve: Curves.easeOutCubic,
+                  right: 17,
+                  bottom: bottom + (_hideFooter ? 16 : 88),
+                  child: PulseOrb(onTap: _pulse),
+                ),
+              Positioned(
+                left: 14,
+                right: 14,
+                bottom: bottom + 12,
+                child: AnimatedSlide(
+                  duration: duration,
+                  curve: Curves.easeOutCubic,
+                  offset: _hideFooter
+                      ? Offset(0, (bottom + 88) / 64)
+                      : Offset.zero,
+                  child: IgnorePointer(
+                    ignoring: _hideFooter,
+                    child: ExcludeSemantics(
+                      excluding: _hideFooter,
+                      child: Glass(
+                        radius: 35,
+                        floating: true,
+                        child: SizedBox(
+                          height: 64,
+                          child: Row(
+                            children: [
+                              for (var i = 0; i < _tabs.length; i++)
+                                Expanded(
+                                  child: Semantics(
+                                    selected: _tab == i,
+                                    button: true,
+                                    label: _tabs[i].$1,
+                                    child: InkWell(
+                                      onTap: () => _select(i),
+                                      customBorder: const StadiumBorder(),
+                                      child: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          AnimatedContainer(
+                                            duration: duration,
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 14,
+                                              vertical: 4,
+                                            ),
+                                            decoration: ShapeDecoration(
+                                              shape: const StadiumBorder(),
+                                              color: _tab == i
+                                                  ? scheme.primaryContainer
+                                                  : Colors.transparent,
+                                            ),
+                                            child: Icon(
+                                              _tab == i
+                                                  ? _tabs[i].$3
+                                                  : _tabs[i].$2,
+                                              size: 21,
+                                              color: _tab == i
+                                                  ? scheme.primary
+                                                  : scheme.onSurfaceVariant,
+                                            ),
                                           ),
-                                          decoration: ShapeDecoration(
-                                            shape: const StadiumBorder(),
-                                            color: _tab == i
-                                                ? scheme.primaryContainer
-                                                : Colors.transparent,
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            _tabs[i].$1,
+                                            maxLines: 1,
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              color: _tab == i
+                                                  ? scheme.primary
+                                                  : scheme.onSurfaceVariant,
+                                              fontWeight: _tab == i
+                                                  ? FontWeight.w800
+                                                  : FontWeight.w600,
+                                            ),
                                           ),
-                                          child: Icon(
-                                            _tab == i
-                                                ? _tabs[i].$3
-                                                : _tabs[i].$2,
-                                            size: 21,
-                                            color: _tab == i
-                                                ? scheme.primary
-                                                : scheme.onSurfaceVariant,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          _tabs[i].$1,
-                                          maxLines: 1,
-                                          style: TextStyle(
-                                            fontSize: 10.5,
-                                            color: _tab == i
-                                                ? scheme.primary
-                                                : scheme.onSurfaceVariant,
-                                            fontWeight: _tab == i
-                                                ? FontWeight.w800
-                                                : FontWeight.w600,
-                                          ),
-                                        ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

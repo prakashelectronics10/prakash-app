@@ -44,63 +44,106 @@ class NetworkPicture extends StatelessWidget {
   }
 }
 
-class Glass extends StatelessWidget {
-  const Glass({
-    super.key,
-    required this.child,
-    this.radius = 30,
-    this.floating = false,
-  });
+class StoreBackdrop extends StatelessWidget {
+  const StoreBackdrop({super.key, required this.child});
   final Widget child;
-  final double radius;
-  final bool floating;
+
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     return DecoratedBox(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(radius),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: dark
+              ? const [Color(0xff142e4a), Color(0xff0e182b), Color(0xff112135)]
+              : const [Color(0xffdaeaff), Color(0xfff4f7fd), Color(0xffe3f4f5)],
+          stops: const [0, .52, 1],
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
+class Glass extends StatelessWidget {
+  const Glass({
+    super.key,
+    required this.child,
+    this.radius = 22,
+    this.floating = false,
+    this.blur = true,
+    this.dark,
+  });
+  final Widget child;
+  final double radius;
+  final bool floating;
+  final bool blur;
+  final bool? dark;
+
+  @override
+  Widget build(BuildContext context) {
+    final night = dark ?? Theme.of(context).brightness == Brightness.dark;
+    final corners = BorderRadius.circular(radius);
+    final surface = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: night
+              ? const [Color(0xe5223752), Color(0xc914233b)]
+              : const [Color(0xfaffffff), Color(0xcceff6ff)],
+        ),
+        borderRadius: corners,
+        border: Border.all(
+          color: night ? const Color(0x45b4d7ff) : Colors.white,
+        ),
+      ),
+      child: Material(type: MaterialType.transparency, child: child),
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: corners,
         boxShadow: [
           BoxShadow(
-            color: (dark ? Colors.black : navy).withAlpha(dark ? 70 : 24),
-            blurRadius: 24,
-            offset: const Offset(0, 7),
+            color: (night ? Colors.black : navy).withAlpha(floating ? 33 : 14),
+            blurRadius: floating ? 24 : 16,
+            offset: const Offset(0, 5),
           ),
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(radius),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(
-            sigmaX: floating ? 22 : 18,
-            sigmaY: floating ? 22 : 18,
-          ),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: floating
-                  ? null
-                  : (dark ? const Color(0xff162744) : Colors.white).withAlpha(
-                      219,
-                    ),
-              gradient: floating
-                  ? LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: dark
-                          ? const [Color(0xc32a3e5d), Color(0xbb121f36)]
-                          : const [Color(0xeaffffff), Color(0xabdceaff)],
-                    )
-                  : null,
-              borderRadius: BorderRadius.circular(radius),
-              border: Border.all(
-                color: (dark ? const Color(0xff7198dc) : Colors.white)
-                    .withAlpha(floating ? 218 : 155),
-              ),
-            ),
-            child: child,
-          ),
-        ),
+        borderRadius: corners,
+        child: blur
+            ? BackdropFilter(
+                filter: ImageFilter.blur(
+                  sigmaX: floating ? 20 : 10,
+                  sigmaY: floating ? 20 : 10,
+                ),
+                child: surface,
+              )
+            : surface,
       ),
+    );
+  }
+}
+
+class IconTile extends StatelessWidget {
+  const IconTile(this.icon, {super.key, this.size = 38});
+  final IconData icon;
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: scheme.primary.withValues(alpha: .09),
+        borderRadius: BorderRadius.circular(size * .34),
+      ),
+      child: Icon(icon, size: size * .54, color: scheme.primary),
     );
   }
 }
@@ -138,7 +181,7 @@ class Shimmer extends StatefulWidget {
 class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
   late final _controller = AnimationController(
     vsync: this,
-    duration: Duration(milliseconds: widget.highlight == null ? 1450 : 3000),
+    duration: Duration(milliseconds: widget.highlight == null ? 1450 : 1850),
   );
 
   @override
@@ -373,14 +416,16 @@ class ShopContent extends StatelessWidget {
   const ShopContent({super.key, required this.children});
   final List<Widget> children;
   @override
-  Widget build(BuildContext context) => Align(
-    alignment: Alignment.topCenter,
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 680),
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(18, 12, 18, 32),
-        children: children,
+  Widget build(BuildContext context) => StoreBackdrop(
+    child: Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 680),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 32),
+          children: children,
+        ),
       ),
     ),
   );

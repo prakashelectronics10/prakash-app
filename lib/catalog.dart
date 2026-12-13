@@ -8,6 +8,7 @@ import 'data.dart';
 import 'checkout.dart';
 import 'pulse.dart';
 import 'product_sections.dart';
+import 'ratings.dart';
 import 'ui.dart';
 
 class ProductTile extends StatelessWidget {
@@ -18,13 +19,9 @@ class ProductTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = Theme.of(context).colorScheme;
-    return Material(
-      color: palette.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(19),
-        side: BorderSide(color: palette.outlineVariant),
-      ),
-      clipBehavior: Clip.antiAlias,
+    return Glass(
+      radius: 19,
+      blur: false,
       child: InkWell(
         onTap: onTap,
         child: Column(
@@ -35,7 +32,28 @@ class ProductTile extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  NetworkPicture(product.image, small: true),
+                  ColoredBox(
+                    color: Colors.white,
+                    child: NetworkPicture(
+                      product.image,
+                      small: true,
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+                  Positioned(
+                    left: 8,
+                    bottom: 8,
+                    right: 8,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: RatingBadge(
+                          mapOf(product.data['ratingSummary']),
+                        ),
+                      ),
+                    ),
+                  ),
                   if (product.stock <= 0)
                     const Positioned(
                       left: 8,
@@ -134,7 +152,11 @@ class Tag extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final color = available == true ? const Color(0xff128049) : scheme.primary;
+    final color = available == true
+        ? (scheme.brightness == Brightness.dark
+              ? const Color(0xff7be6b9)
+              : const Color(0xff087047))
+        : scheme.primary;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: scheme.surface,
@@ -175,7 +197,6 @@ class _ProductDetailState extends State<ProductDetail> {
   late Product product = widget.initial;
   Future<Product>? _detail;
   Data? variant;
-  int quantity = 1;
   int photo = 0;
 
   @override
@@ -218,11 +239,13 @@ class _ProductDetailState extends State<ProductDetail> {
 
   Future<void> _add({bool buy = false}) async {
     if (_adding) return;
+    final existing = widget.store.inCart(product, variant: variant);
     setState(() => _adding = true);
     try {
       await widget.store.add(
         product,
-        qty: quantity,
+        qty: 1,
+        keepQuantity: true,
         variant: variant,
         summary: variant == null ? '' : variantLabel(variant!),
         couponCode: _couponCode,
@@ -230,6 +253,8 @@ class _ProductDetailState extends State<ProductDetail> {
       if (!mounted) return;
       if (buy) {
         await openCheckout(context, widget.store);
+      } else if (existing) {
+        showCart(context, widget.store);
       } else {
         notify(context, 'Added to your cart.');
       }
@@ -290,316 +315,305 @@ class _ProductDetailState extends State<ProductDetail> {
               ),
             ],
           ),
-          body: Stack(
-            children: [
-              Positioned.fill(
-                child: NotificationListener<UserScrollNotification>(
-                  onNotification: _onScroll,
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 780),
-                      child: ListView(
-                        padding: EdgeInsets.only(
-                          bottom:
-                              120 + MediaQuery.viewPaddingOf(context).bottom,
-                        ),
-                        keyboardDismissBehavior:
-                            ScrollViewKeyboardDismissBehavior.onDrag,
-                        children: [
-                          AspectRatio(
-                            aspectRatio: 4 / 3,
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                PageView.builder(
-                                  itemCount: photos.length,
-                                  onPageChanged: (index) =>
-                                      setState(() => photo = index),
-                                  itemBuilder: (_, index) => GestureDetector(
-                                    onTap: images.isEmpty
-                                        ? null
-                                        : () => _gallery(photos),
-                                    child: NetworkPicture(
-                                      photos[index],
-                                      fit: BoxFit.contain,
-                                    ),
-                                  ),
-                                ),
-                                Positioned(
-                                  top: 12,
-                                  left: 14,
-                                  child: Glass(
-                                    radius: 22,
-                                    child: IconButton(
-                                      tooltip: 'Share product',
-                                      onPressed: () => SharePlus.instance.share(
-                                        ShareParams(uri: product.link),
-                                      ),
-                                      icon: const Icon(Icons.share_outlined),
-                                    ),
-                                  ),
-                                ),
-                                Positioned(
-                                  top: 16,
-                                  right: 14,
-                                  child: Tag(
-                                    stock > 0 ? 'In stock' : 'Out of stock',
-                                    available: stock > 0,
-                                  ),
-                                ),
-                                if (images.isNotEmpty)
-                                  Positioned(
-                                    bottom: 12,
-                                    right: 14,
-                                    child: Glass(
-                                      radius: 22,
-                                      child: IconButton(
-                                        tooltip: 'View full size',
-                                        onPressed: () => _gallery(photos),
-                                        icon: const Icon(Icons.fullscreen),
-                                      ),
-                                    ),
-                                  ),
-                                if (photos.length > 1)
-                                  Positioned(
-                                    bottom: 16,
-                                    left: 16,
-                                    child: Tag(
-                                      '${photo + 1} / ${photos.length}',
-                                    ),
-                                  ),
-                              ],
-                            ),
+          body: StoreBackdrop(
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: NotificationListener<UserScrollNotification>(
+                    onNotification: _onScroll,
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 780),
+                        child: ListView(
+                          padding: EdgeInsets.only(
+                            bottom:
+                                120 + MediaQuery.viewPaddingOf(context).bottom,
                           ),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(18, 15, 18, 4),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        product.source == 'project-part'
-                                            ? 'WIRING ACCESSORY'
-                                            : 'SHOP PRODUCT',
-                                        style: TextStyle(
-                                          letterSpacing: 1.5,
-                                          color: scheme.onSurfaceVariant,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
-                                    ),
-                                    _AskAiChip(
-                                      onTap: () => openPulse(
-                                        context,
-                                        store: widget.store,
-                                        product: {
-                                          'id': product.id,
-                                          'collection':
-                                              product.source == 'project-part'
-                                              ? 'project-parts'
-                                              : 'shop-products',
-                                          'name': product.name,
-                                        },
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  product.name,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .headlineSmall
-                                      ?.copyWith(
-                                        fontWeight: FontWeight.w800,
-                                        height: 1.15,
-                                      ),
-                                ),
-                                const SizedBox(height: 10),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 6,
-                                  children: [
-                                    if (product.category.isNotEmpty)
-                                      Tag(product.category),
-                                    if (stock > 0 && stock <= 5)
-                                      Tag(
-                                        'Only $stock available',
-                                        available: true,
-                                      ),
-                                    if ((amount(rating['total']) ?? 0) > 0)
-                                      Tag(
-                                        '★ ${rating['average']} · ${rating['total']} ratings',
-                                      ),
-                                  ],
-                                ),
-                                const SizedBox(height: 13),
-                                Row(
-                                  children: [
-                                    Text(
-                                      price == null
-                                          ? 'Price on request'
-                                          : rupees(price),
-                                      style: TextStyle(
-                                        fontSize: 27,
-                                        fontWeight: FontWeight.w800,
-                                        color: scheme.primary,
-                                      ),
-                                    ),
-                                    if (mrp != null &&
-                                        price != null &&
-                                        mrp > price)
-                                      Padding(
-                                        padding: const EdgeInsets.only(
-                                          left: 10,
-                                        ),
-                                        child: Text(
-                                          rupees(mrp),
-                                          style: TextStyle(
-                                            decoration:
-                                                TextDecoration.lineThrough,
-                                            color: scheme.onSurfaceVariant,
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                                if (snapshot.connectionState ==
-                                    ConnectionState.waiting)
-                                  const ContentSkeleton(rows: 3),
-                                if (snapshot.hasError)
-                                  ErrorPanel(
-                                    snapshot.error!,
-                                    onRetry: () => setState(_load),
-                                  ),
-                                if (snapshot.hasData) ...[
-                                  if (choices.isNotEmpty)
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 12),
-                                      child: DropdownButtonFormField<String>(
-                                        initialValue:
-                                            str(variant?['id']).isNotEmpty
-                                            ? str(variant?['id'])
-                                            : null,
-                                        decoration: const InputDecoration(
-                                          labelText: 'Select option',
-                                        ),
-                                        isExpanded: true,
-                                        items: choices
-                                            .map(
-                                              (item) => DropdownMenuItem(
-                                                value: str(item['id']),
-                                                enabled:
-                                                    item['isAvailable'] !=
-                                                        false &&
-                                                    (amount(item['stock']) ??
-                                                            product.stock) >
-                                                        0,
-                                                child: Text(
-                                                  variantLabel(item),
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                ),
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                              child: Glass(
+                                blur: false,
+                                child: AspectRatio(
+                                  aspectRatio: 4 / 3,
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      PageView.builder(
+                                        itemCount: photos.length,
+                                        onPageChanged: (index) =>
+                                            setState(() => photo = index),
+                                        itemBuilder: (_, index) =>
+                                            GestureDetector(
+                                              onTap: images.isEmpty
+                                                  ? null
+                                                  : () => _gallery(photos),
+                                              child: NetworkPicture(
+                                                photos[index],
+                                                fit: BoxFit.contain,
                                               ),
-                                            )
-                                            .toList(),
-                                        onChanged: (value) => setState(() {
-                                          variant = choices.firstWhere(
-                                            (item) => str(item['id']) == value,
-                                          );
-                                          quantity = 1;
-                                          _couponCode = null;
-                                        }),
+                                            ),
                                       ),
-                                    ),
-                                  if (stock > 0)
-                                    Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.start,
-                                      children: [
-                                        const Text(
-                                          'Quantity',
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.w700,
+                                      Positioned(
+                                        top: 12,
+                                        left: 14,
+                                        child: Glass(
+                                          radius: 22,
+                                          child: IconButton(
+                                            tooltip: 'Share product',
+                                            onPressed: () =>
+                                                SharePlus.instance.share(
+                                                  ShareParams(
+                                                    uri: product.link,
+                                                  ),
+                                                ),
+                                            icon: const Icon(
+                                              Icons.share_outlined,
+                                            ),
                                           ),
                                         ),
-                                        const SizedBox(width: 8),
-                                        IconButton(
-                                          tooltip: 'Decrease quantity',
-                                          onPressed: quantity > 1
-                                              ? () => setState(() => quantity--)
-                                              : null,
-                                          icon: const Icon(
-                                            Icons.remove_circle_outline,
+                                      ),
+                                      Positioned(
+                                        top: 16,
+                                        right: 14,
+                                        child: Tag(
+                                          stock > 0
+                                              ? 'In stock'
+                                              : 'Out of stock',
+                                          available: stock > 0,
+                                        ),
+                                      ),
+                                      if (images.isNotEmpty)
+                                        Positioned(
+                                          bottom: 12,
+                                          right: 14,
+                                          child: Glass(
+                                            radius: 22,
+                                            child: IconButton(
+                                              tooltip: 'View full size',
+                                              onPressed: () => _gallery(photos),
+                                              icon: const Icon(
+                                                Icons.fullscreen,
+                                              ),
+                                            ),
                                           ),
                                         ),
-                                        Text('$quantity'),
-                                        IconButton(
-                                          tooltip: 'Increase quantity',
-                                          onPressed: quantity < stock
-                                              ? () => setState(() => quantity++)
-                                              : null,
-                                          icon: const Icon(
-                                            Icons.add_circle_outline,
+                                      if (photos.length > 1)
+                                        Positioned(
+                                          bottom: 16,
+                                          left: 16,
+                                          child: Tag(
+                                            '${photo + 1} / ${photos.length}',
                                           ),
                                         ),
-                                      ],
-                                    ),
-                                ],
-                              ],
+                                    ],
+                                  ),
+                                ),
+                              ),
                             ),
-                          ),
-                          if (snapshot.hasData) ...[
-                            if (product.source == 'shop-product')
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          product.source == 'project-part'
+                                              ? 'WIRING ACCESSORY'
+                                              : 'SHOP PRODUCT',
+                                          style: TextStyle(
+                                            letterSpacing: 1.5,
+                                            color: scheme.onSurfaceVariant,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ),
+                                      _AskAiChip(
+                                        onTap: () => openPulse(
+                                          context,
+                                          store: widget.store,
+                                          product: {
+                                            'id': product.id,
+                                            'collection':
+                                                product.source == 'project-part'
+                                                ? 'project-parts'
+                                                : 'shop-products',
+                                            'name': product.name,
+                                          },
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    product.name,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .headlineSmall
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.w800,
+                                          height: 1.15,
+                                        ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: [
+                                      if (product.category.isNotEmpty)
+                                        Tag(product.category),
+                                      if (stock > 0 && stock <= 5)
+                                        Tag(
+                                          'Only $stock available',
+                                          available: true,
+                                        ),
+                                      if ((amount(rating['total']) ?? 0) > 0)
+                                        RatingBadge(rating),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 13),
+                                  Wrap(
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        price == null
+                                            ? 'Price on request'
+                                            : rupees(price),
+                                        style: TextStyle(
+                                          fontSize: 27,
+                                          fontWeight: FontWeight.w800,
+                                          color: scheme.primary,
+                                        ),
+                                      ),
+                                      if (mrp != null &&
+                                          price != null &&
+                                          mrp > price)
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            left: 10,
+                                          ),
+                                          child: Text(
+                                            rupees(mrp),
+                                            style: TextStyle(
+                                              decoration:
+                                                  TextDecoration.lineThrough,
+                                              color: scheme.onSurfaceVariant,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                  if (snapshot.connectionState ==
+                                      ConnectionState.waiting)
+                                    const ContentSkeleton(rows: 3),
+                                  if (snapshot.hasError)
+                                    ErrorPanel(
+                                      snapshot.error!,
+                                      onRetry: () => setState(_load),
+                                    ),
+                                  if (snapshot.hasData) ...[
+                                    if (choices.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 12),
+                                        child: DropdownButtonFormField<String>(
+                                          initialValue:
+                                              str(variant?['id']).isNotEmpty
+                                              ? str(variant?['id'])
+                                              : null,
+                                          decoration: const InputDecoration(
+                                            labelText: 'Select option',
+                                          ),
+                                          isExpanded: true,
+                                          items: choices
+                                              .map(
+                                                (item) => DropdownMenuItem(
+                                                  value: str(item['id']),
+                                                  enabled:
+                                                      item['isAvailable'] !=
+                                                          false &&
+                                                      (amount(item['stock']) ??
+                                                              product.stock) >
+                                                          0,
+                                                  child: Text(
+                                                    variantLabel(item),
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
+                                                ),
+                                              )
+                                              .toList(),
+                                          onChanged: (value) => setState(() {
+                                            variant = choices.firstWhere(
+                                              (item) =>
+                                                  str(item['id']) == value,
+                                            );
+                                            _couponCode = null;
+                                          }),
+                                        ),
+                                      ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            if (snapshot.hasData) ...[
+                              if (product.source == 'shop-product')
+                                ProductDetailSection(
+                                  child: ProductOffers(
+                                    key: ValueKey((
+                                      product.id,
+                                      str(variant?['id']),
+                                    )),
+                                    store: widget.store,
+                                    product: product,
+                                    variantId: str(variant?['id']),
+                                    onChanged: (code) => _couponCode = code,
+                                  ),
+                                ),
+                              if (product.description.isNotEmpty ||
+                                  mapsOf(product.data['specifications'])
+                                      .isNotEmpty ||
+                                  str(product.data['warranty']).isNotEmpty)
+                                ProductDetailSection(
+                                  child: ProductInformation(product: product),
+                                ),
                               ProductDetailSection(
-                                child: ProductOffers(
-                                  key: ValueKey((
-                                    product.id,
-                                    str(variant?['id']),
-                                  )),
+                                child: ProductReviews(
                                   store: widget.store,
                                   product: product,
-                                  variantId: str(variant?['id']),
-                                  onChanged: (code) => _couponCode = code,
                                 ),
                               ),
-                            if (product.description.isNotEmpty ||
-                                mapsOf(product.data['specifications'])
-                                    .isNotEmpty ||
-                                str(product.data['warranty']).isNotEmpty)
-                              ProductDetailSection(
-                                child: ProductInformation(product: product),
-                              ),
-                            ProductDetailSection(
-                              child: ProductReviews(
+                              _RelatedProducts(
+                                key: ValueKey(product.key),
                                 store: widget.store,
                                 product: product,
                               ),
-                            ),
-                            _RelatedProducts(
-                              key: ValueKey(product.key),
-                              store: widget.store,
-                              product: product,
-                            ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              Align(
-                alignment: Alignment.bottomCenter,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 780),
-                  child: _productActions(enabled: canBuy && !_adding),
+                Align(
+                  alignment: Alignment.bottomCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 780),
+                    child: ListenableBuilder(
+                      listenable: widget.store,
+                      builder: (_, _) =>
+                          _productActions(enabled: canBuy && !_adding),
+                    ),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         );
       },
@@ -636,7 +650,11 @@ class _ProductDetailState extends State<ProductDetail> {
                           Icons.add_shopping_cart_rounded,
                           size: 17,
                         ),
-                        label: const Text('Add to cart'),
+                        label: Text(
+                          widget.store.inCart(product, variant: variant)
+                              ? 'Go to cart'
+                              : 'Add to cart',
+                        ),
                         style: OutlinedButton.styleFrom(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 7,
@@ -763,15 +781,25 @@ class _RelatedProductsState extends State<_RelatedProducts> {
                 child: const Text('Retry related products'),
               )
             else
-              SizedBox(
-                height: 168 * .75 + MediaQuery.textScalerOf(context).scale(91),
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: items?.length ?? 3,
-                  separatorBuilder: (_, _) => const SizedBox(width: 10),
-                  itemBuilder: (_, index) => SizedBox(
-                    width: 168,
-                    child: items == null
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final width = (constraints.maxWidth - 12) / 2;
+                  return GridView.builder(
+                    key: const ValueKey('related-products'),
+                    shrinkWrap: true,
+                    primary: false,
+                    padding: EdgeInsets.zero,
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      mainAxisSpacing: 12,
+                      crossAxisSpacing: 12,
+                      mainAxisExtent:
+                          width * .75 +
+                          MediaQuery.textScalerOf(context).scale(98),
+                    ),
+                    itemCount: items?.length ?? 2,
+                    itemBuilder: (_, index) => items == null
                         ? const ProductTileSkeleton()
                         : ProductTile(
                             items[index],
@@ -781,8 +809,8 @@ class _RelatedProductsState extends State<_RelatedProducts> {
                               items[index],
                             ),
                           ),
-                  ),
-                ),
+                  );
+                },
               ),
           ],
         ),
@@ -798,58 +826,68 @@ class _AskAiChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: scheme.primaryContainer,
-      shape: StadiumBorder(
-        side: BorderSide(color: scheme.primary.withValues(alpha: .22)),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: IgnorePointer(
-              child: Shimmer(
-                highlight: scheme.onPrimary.withValues(alpha: .38),
-                child: ColoredBox(color: scheme.primaryContainer),
-              ),
-            ),
-          ),
-          InkWell(
-            onTap: onTap,
-            customBorder: const StadiumBorder(),
-            child: SizedBox(
-              height: 44,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 11),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.auto_awesome_outlined,
-                      size: 16,
-                      color: scheme.onPrimaryContainer,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Ask AI',
-                      style: TextStyle(
-                        color: scheme.onPrimaryContainer,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 12,
+    final night = scheme.brightness == Brightness.dark;
+    return InkWell(
+      onTap: onTap,
+      customBorder: const StadiumBorder(),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(40),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Positioned.fill(
+                child: Shimmer(
+                  highlight: Colors.white.withValues(alpha: night ? .32 : .9),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: night
+                            ? const [Color(0xff29457c), Color(0xff44306e)]
+                            : const [Color(0xffb9dcff), Color(0xffdbcfff)],
                       ),
                     ),
-                    const SizedBox(width: 5),
-                    Icon(
-                      Icons.north_east,
-                      size: 12,
-                      color: scheme.onPrimaryContainer,
-                    ),
-                  ],
+                  ),
                 ),
               ),
-            ),
+              DecoratedBox(
+                decoration: ShapeDecoration(
+                  shape: StadiumBorder(
+                    side: BorderSide(
+                      color: scheme.primary.withValues(alpha: .23),
+                    ),
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 5,
+                    children: [
+                      Icon(
+                        Icons.auto_awesome_rounded,
+                        size: 16,
+                        color: night ? Colors.white : const Color(0xff3848ac),
+                      ),
+                      Text(
+                        'Ask AI',
+                        style: TextStyle(
+                          color: night ? Colors.white : const Color(0xff223882),
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1101,12 +1139,9 @@ class CartScreen extends StatelessWidget {
     final unitPrice = amount(row['price']) ?? 0;
     final variant = str(row['variantSummary']);
     final coupon = str(row['couponCode']);
-    return Material(
-      color: scheme.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(19),
-        side: BorderSide(color: scheme.outlineVariant),
-      ),
+    return Glass(
+      radius: 19,
+      blur: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(11, 11, 9, 9),
         child: Column(

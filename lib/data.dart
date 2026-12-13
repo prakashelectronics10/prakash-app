@@ -52,6 +52,17 @@ String pictureUrl(String value, {bool small = false}) {
   return uri.replace(path: path).toString();
 }
 
+String indianMobile(String value) {
+  final digits = value.replaceAll(RegExp(r'\D'), '');
+  if (digits.length == 12 && digits.startsWith('91'))
+    return digits.substring(2);
+  if (digits.length == 11 && digits.startsWith('0')) return digits.substring(1);
+  return digits;
+}
+
+bool validMobile(String value) =>
+    RegExp(r'^[6-9][0-9]{9}$').hasMatch(indianMobile(value));
+
 class ApiError implements Exception {
   const ApiError(this.message, [this.status]);
   final String message;
@@ -332,6 +343,48 @@ class StoreState extends ChangeNotifier {
   final Set<String> recordedViews = {};
   Data? profile;
   String? token;
+  Data _guestAddress = {};
+  bool rememberGuest = false;
+
+  Data get address {
+    if (token == null) return {..._guestAddress};
+    final saved = mapOf(profile?['savedAddress']);
+    if (saved.isEmpty) return {};
+    return {...saved, 'whatsappNumber': str(profile?['phone'])};
+  }
+
+  Future<void> saveAddress(Data value, {bool remember = false}) async {
+    final active = token;
+    if (active == null) {
+      if (remember) {
+        await _secure.write(key: 'guest_address', value: jsonEncode(value));
+      } else if (rememberGuest) {
+        await _secure.delete(key: 'guest_address');
+      }
+      rememberGuest = remember;
+      _guestAddress = {...value};
+      notifyListeners();
+      return;
+    }
+    try {
+      final fresh = mapOf(
+        await api.request(
+          '/customer-app/profile/address',
+          method: 'PUT',
+          token: active,
+          body: value,
+        ),
+      );
+      if (token != active || mapOf(fresh['savedAddress']).isEmpty) {
+        throw const ApiError('Could not save the address. Try again.');
+      }
+      await saveProfile(fresh);
+    } on ApiError catch (error) {
+      if (error.status == 401 && token == active) await clearSession();
+      rethrow;
+    }
+  }
+
   bool restoring = true;
   List<Data> cart = [];
   bool dark = false;
@@ -348,7 +401,13 @@ class StoreState extends ChangeNotifier {
     } catch (_) {}
     try {
       token = await _secure.read(key: 'customer_session');
-      if (token != null) {
+      if (token == null) {
+        final guest = await _secure.read(key: 'guest_address');
+        if (guest != null) {
+          _guestAddress = mapOf(jsonDecode(guest));
+          rememberGuest = _guestAddress.isNotEmpty;
+        }
+      } else {
         final saved = await _secure.read(key: 'customer_profile');
         if (saved != null) profile = mapOf(jsonDecode(saved));
         try {
@@ -375,6 +434,9 @@ class StoreState extends ChangeNotifier {
     final value = str(result['token']);
     if (value.isEmpty)
       throw const ApiError('The server did not create a session.');
+    if (rememberGuest) await _secure.delete(key: 'guest_address');
+    _guestAddress = {};
+    rememberGuest = false;
     await _secure.write(key: 'customer_session', value: value);
     token = value;
     await saveProfile(mapOf(result['profile']));
@@ -474,15 +536,24 @@ class StoreState extends ChangeNotifier {
     );
   }
 
+  String cartKey(Product product, Data? variant) {
+    final id = str(variant?['id']);
+    return [product.key, if (id.isNotEmpty) id].join(':');
+  }
+
+  bool inCart(Product product, {Data? variant}) =>
+      cart.any((item) => item['cartId'] == cartKey(product, variant));
+
   Future<void> add(
     Product product, {
     required int qty,
+    bool keepQuantity = false,
     Data? variant,
     String summary = '',
     String? couponCode,
   }) async {
     final variantId = str(variant?['id']);
-    final id = [product.key, if (variantId.isNotEmpty) variantId].join(':');
+    final id = cartKey(product, variant);
     final cap = (amount(variant?['stock']) ?? product.stock).toInt().clamp(
       0,
       99,
@@ -490,8 +561,8 @@ class StoreState extends ChangeNotifier {
     if (cap == 0 || variant?['isAvailable'] == false)
       throw const ApiError('This selection is out of stock.');
     final index = cart.indexWhere((row) => row['cartId'] == id);
-    final next =
-        ((index < 0 ? 0 : (cart[index]['quantity'] as num).toInt()) + qty);
+    final current = index < 0 ? 0 : (cart[index]['quantity'] as num).toInt();
+    final next = keepQuantity && current > 0 ? current : current + qty;
     if (next > cap) throw ApiError('Only $cap available for this selection.');
     final row = <String, dynamic>{
       'cartId': id,

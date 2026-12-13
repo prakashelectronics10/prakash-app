@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import 'data.dart';
+import 'ratings.dart';
 import 'ui.dart';
 
 class PulsePalette {
@@ -526,14 +527,19 @@ class PulseProductShelf extends StatelessWidget {
       ),
       LayoutBuilder(
         builder: (context, constraints) {
-          final cardWidth = math.min(300.0, constraints.maxWidth * .88);
+          final cardWidth = math.min(
+            304.0,
+            products.length == 1
+                ? constraints.maxWidth - 10
+                : constraints.maxWidth * .88,
+          );
           final hasOffer = products.any((item) {
             final coupon = mapOf(item['publicCoupon']);
             return str(coupon['code']).isNotEmpty;
           });
-          final detailsHeight = MediaQuery.textScalerOf(context)
-              .scale(hasOffer ? 176 : 157);
-          final height = cardWidth * .75 + detailsHeight;
+          final detailsHeight =
+              MediaQuery.textScalerOf(context).scale(hasOffer ? 122 : 103) + 66;
+          final height = cardWidth * .66 + detailsHeight;
           return SizedBox(
             height: height,
             child: _ProductSnapTrack(
@@ -562,58 +568,64 @@ class PulseProductShelf extends StatelessWidget {
     final discounted = price != null && offer != null && offer < price
         ? offer
         : null;
-    final rating = amount(mapOf(product['ratingSummary'])['average']);
     final variants = product['hasVariants'] == true;
-    final category = str(product['category']);
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: colors.surface,
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: colors.line),
-      ),
+    final caption = [
+      str(product['category']),
+      str(product['component']),
+    ].where((s) => s.isNotEmpty).toSet().join(' · ');
+    final status = str(product['status']);
+    return Glass(
+      dark: colors.dark,
+      radius: 21,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           InkWell(
             onTap: () => onOpen(product),
             child: SizedBox(
-              height: width * .75,
+              height: width * .66,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  NetworkPicture(str(product['imageUrl']), small: true),
-                  if (rating != null)
+                  ColoredBox(
+                    color: Colors.white,
+                    child: NetworkPicture(
+                      str(product['imageUrl']),
+                      small: true,
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+                  Positioned(
+                    bottom: 8,
+                    left: 9,
+                    child: RatingBadge(mapOf(product['ratingSummary'])),
+                  ),
+                  if (status.isNotEmpty)
                     Positioned(
-                      top: 8,
-                      left: 8,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.surface.withValues(alpha: .96),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.star_rounded,
-                              size: 13,
-                              color: Color(0xffb57612),
+                      top: 9,
+                      left: 9,
+                      right: 9,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Glass(
+                          radius: 18,
+                          dark: colors.dark,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 5,
                             ),
-                            const SizedBox(width: 3),
-                            Text(
-                              rating.toStringAsFixed(1),
+                            child: Text(
+                              status,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: colors.text,
+                                color: colors.accent,
                                 fontSize: 11,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
-                          ],
+                          ),
                         ),
                       ),
                     ),
@@ -623,90 +635,76 @@ class PulseProductShelf extends StatelessWidget {
           ),
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 7),
+              padding: const EdgeInsets.fromLTRB(13, 11, 13, 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: colors.accent.withValues(alpha: .11),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              str(product['status']).isEmpty
-                                  ? 'In Stock'
-                                  : str(product['status']),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                color: colors.accent,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                        ),
+                  if (caption.isNotEmpty)
+                    Text(
+                      caption,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.muted,
+                        fontSize: 12,
+                        height: 1.25,
                       ),
-                      if (discounted != null && price != null)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: Text(
-                            _price(price),
-                            style: TextStyle(
-                              color: colors.muted,
-                              fontSize: 11,
-                              decoration: TextDecoration.lineThrough,
-                            ),
-                          ),
-                        ),
-                      if (price != null)
-                        Text(
-                          _price(discounted ?? price),
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: colors.text,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
+                    ),
+                  const SizedBox(height: 4),
                   Text(
                     str(product['name']),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: colors.text,
-                      fontSize: 14,
-                      height: 1.18,
+                      fontSize: 16,
+                      height: 1.2,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
-                  Text(
-                    str(product['component']),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: colors.muted, fontSize: 11.6),
+                  const SizedBox(height: 6),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        Text(
+                          price == null
+                              ? 'View pricing'
+                              : _price(discounted ?? price),
+                          style: TextStyle(
+                            fontSize: 18,
+                            height: 1.2,
+                            color: colors.text,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        if (discounted != null && price != null) ...[
+                          const SizedBox(width: 7),
+                          Text(
+                            _price(price),
+                            style: TextStyle(
+                              color: colors.muted,
+                              fontSize: 12,
+                              decoration: TextDecoration.lineThrough,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                   if (discounted != null && str(coupon['code']).isNotEmpty)
                     Padding(
-                      padding: const EdgeInsets.only(top: 4),
+                      padding: const EdgeInsets.only(top: 3),
                       child: Text(
                         '${str(coupon['code'])} · Save ${_price(price! - discounted)}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: colors.accent,
-                          fontSize: 11,
+                          fontSize: 12,
+                          height: 1.2,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -715,76 +713,52 @@ class PulseProductShelf extends StatelessWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: InkWell(
-                          onTap: () => onOpen(product),
-                          borderRadius: BorderRadius.circular(9),
-                          child: Container(
-                            height: 33,
-                            decoration: BoxDecoration(
-                              color: const Color(0xff0e7870),
-                              borderRadius: BorderRadius.circular(9),
+                        child: FilledButton(
+                          onPressed: () => onOpen(product),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(0, 44),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            backgroundColor: const Color(0xff086b69),
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
                             ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    variants
-                                        ? 'Choose options'
-                                        : 'View Product',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 5),
-                                const Icon(
-                                  Icons.north_east,
-                                  color: Colors.white,
-                                  size: 14,
-                                ),
-                              ],
+                          ),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              variants ? 'Choose options' : 'View product',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                         ),
                       ),
                       if (!variants) ...[
-                        const SizedBox(width: 7),
-                        IconButton(
+                        const SizedBox(width: 8),
+                        IconButton.filledTonal(
                           tooltip: 'Add to cart',
                           onPressed: () => onAdd(product),
                           style: IconButton.styleFrom(
-                            foregroundColor: colors.text,
-                            side: BorderSide(color: colors.line),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(9),
+                            backgroundColor: colors.accent.withValues(
+                              alpha: .11,
                             ),
-                            minimumSize: const Size(34, 33),
-                            padding: EdgeInsets.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            foregroundColor: colors.accent,
+                            minimumSize: const Size.square(44),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
                           ),
                           icon: const Icon(
-                            Icons.shopping_cart_outlined,
-                            size: 16,
+                            Icons.add_shopping_cart_rounded,
+                            size: 20,
                           ),
                         ),
                       ],
                     ],
                   ),
-                  if (category.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Text(
-                        category,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: colors.muted, fontSize: 10.5),
-                      ),
-                    ),
                 ],
               ),
             ),

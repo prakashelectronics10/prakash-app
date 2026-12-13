@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'address.dart';
 import 'auth.dart';
 import 'data.dart';
 import 'catalog.dart';
@@ -142,9 +143,20 @@ class _AccountPageState extends State<AccountPage> {
     VoidCallback? onTap, {
     String? subtitle,
   }) => ListTile(
-    leading: Icon(icon),
-    title: Text(label),
-    subtitle: subtitle == null ? null : Text(subtitle),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+    leading: IconTile(icon),
+    title: Text(
+      label,
+      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+    ),
+    subtitle: subtitle == null
+        ? null
+        : Text(
+            subtitle,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
     trailing: const Icon(Icons.chevron_right, size: 20),
     onTap: onTap,
   );
@@ -156,177 +168,224 @@ class _AccountPageState extends State<AccountPage> {
       final profile = store.profile;
       final scheme = Theme.of(context).colorScheme;
       final avatar = _avatar(str(profile?['avatar']));
-      return ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 118),
-        children: [
-          if (store.restoring)
-            const ContentSkeleton(rows: 2)
-          else if (profile == null)
-            Glass(
-              radius: 23,
-              child: Padding(
-                padding: const EdgeInsets.all(21),
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              112 + MediaQuery.viewPaddingOf(context).bottom,
+            ),
+            children: [
+              if (store.restoring)
+                const ContentSkeleton(rows: 2)
+              else if (profile == null)
+                Glass(
+                  radius: 23,
+                  child: Padding(
+                    padding: const EdgeInsets.all(21),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const IconTile(Icons.person_outline_rounded, size: 52),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Your Prakash account',
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Track orders and save your address for quicker bookings.',
+                          style: TextStyle(color: scheme.onSurfaceVariant),
+                        ),
+                        const SizedBox(height: 15),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            FilledButton(
+                              onPressed: () => _auth(context, true),
+                              child: const Text('Create account'),
+                            ),
+                            OutlinedButton(
+                              onPressed: () => _auth(context, false),
+                              child: const Text('Sign in'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                Glass(
+                  radius: 23,
+                  child: Padding(
+                    padding: const EdgeInsets.all(17),
+                    child: Row(
+                      children: [
+                        Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            CircleAvatar(
+                              radius: 32,
+                              backgroundColor: scheme.primaryContainer,
+                              foregroundImage: avatar,
+                              child: avatar == null
+                                  ? Text(
+                                      str(profile['name']).characters
+                                          .take(1)
+                                          .toString()
+                                          .toUpperCase(),
+                                      style: TextStyle(
+                                        color: scheme.primary,
+                                        fontSize: 26,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    )
+                                  : null,
+                            ),
+                            Positioned(
+                              bottom: -10,
+                              right: -9,
+                              child: IconButton.filledTonal(
+                                tooltip: 'Change profile photo',
+                                style: IconButton.styleFrom(
+                                  backgroundColor: scheme.primary,
+                                  foregroundColor: scheme.onPrimary,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                onPressed: _busy ? null : _photo,
+                                icon: const Icon(
+                                  Icons.camera_alt_outlined,
+                                  size: 15,
+                                ),
+                                constraints: const BoxConstraints.tightFor(
+                                  width: 34,
+                                  height: 34,
+                                ),
+                                padding: EdgeInsets.zero,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(width: 17),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                str(profile['name']),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleLarge
+                                    ?.copyWith(fontWeight: FontWeight.w800),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '+91 ${profile['phone']}',
+                                style: TextStyle(
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Edit name',
+                          onPressed: _busy
+                              ? null
+                              : () => _editName(str(profile['name'])),
+                          icon: const Icon(Icons.edit_outlined),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              if (_busy) const ContentSkeleton(rows: 2),
+              const SizedBox(height: 14),
+              Glass(
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    CircleAvatar(
-                      backgroundColor: scheme.primaryContainer,
-                      child: Icon(Icons.person_outline, color: scheme.primary),
+                    _setting(
+                      Icons.receipt_long_outlined,
+                      'My orders',
+                      store.restoring ? null : _myOrders,
+                      subtitle: 'Track deliveries and view invoices',
                     ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Your Prakash account',
-                      style: Theme.of(context).textTheme.titleLarge
-                          ?.copyWith(fontWeight: FontWeight.w800),
-                    ),
-                    const SizedBox(height: 6),
-                    const Text('Sign in with a code sent to your WhatsApp.'),
-                    const SizedBox(height: 15),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        FilledButton(
-                          onPressed: () => _auth(context, true),
-                          child: const Text('Create account'),
-                        ),
-                        OutlinedButton(
-                          onPressed: () => _auth(context, false),
-                          child: const Text('Sign in'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            )
-          else
-            Glass(
-              radius: 23,
-              child: Padding(
-                padding: const EdgeInsets.all(17),
-                child: Row(
-                  children: [
-                    Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        CircleAvatar(
-                          radius: 32,
-                          backgroundColor: scheme.primaryContainer,
-                          foregroundImage: avatar,
-                          child: avatar == null
-                              ? Icon(
-                                  Icons.person,
-                                  color: scheme.primary,
-                                  size: 30,
-                                )
-                              : null,
-                        ),
-                        Positioned(
-                          bottom: -4,
-                          right: -5,
-                          child: IconButton.filledTonal(
-                            tooltip: 'Change profile photo',
-                            onPressed: _busy ? null : _photo,
-                            icon: const Icon(
-                              Icons.camera_alt_outlined,
-                              size: 15,
-                            ),
-                            constraints: const BoxConstraints.tightFor(
-                              width: 34,
-                              height: 34,
-                            ),
-                            padding: EdgeInsets.zero,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(width: 17),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            str(profile['name']),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.titleLarge
-                                ?.copyWith(fontWeight: FontWeight.w800),
-                          ),
-                          Text(
-                            '+91 ${profile['phone']}',
-                            style: TextStyle(color: scheme.onSurfaceVariant),
-                          ),
-                        ],
+                    if (!store.restoring &&
+                        (profile != null || store.address.isNotEmpty))
+                      _setting(
+                        Icons.location_on_outlined,
+                        'My address',
+                        _busy ? null : () => editAddress(context, store),
+                        subtitle: store.address.isEmpty
+                            ? 'Add a delivery and service address'
+                            : addressLine(store.address),
                       ),
+                    const Divider(height: 1, indent: 68, endIndent: 16),
+                    _setting(
+                      Icons.shopping_bag_outlined,
+                      'Shopping cart',
+                      () => showCart(context, store),
                     ),
-                    IconButton(
-                      tooltip: 'Edit name',
-                      onPressed: _busy
-                          ? null
-                          : () => _editName(str(profile['name'])),
-                      icon: const Icon(Icons.edit_outlined),
+                    _setting(
+                      Icons.support_agent_outlined,
+                      'Contact & support',
+                      () => openSupport(context, store),
                     ),
                   ],
                 ),
               ),
-            ),
-          if (_busy) const ContentSkeleton(rows: 2),
-          const SizedBox(height: 14),
-          Card(
-            child: Column(
-              children: [
-                _setting(
-                  Icons.receipt_long_outlined,
-                  'My orders',
-                  store.restoring ? null : _myOrders,
+              const SizedBox(height: 14),
+              Glass(
+                child: Column(
+                  children: [
+                    SwitchListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 3,
+                      ),
+                      secondary: const IconTile(Icons.dark_mode_outlined),
+                      title: const Text(
+                        'Dark appearance',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      value: store.dark,
+                      onChanged: store.setDark,
+                    ),
+                    _setting(
+                      Icons.privacy_tip_outlined,
+                      'Privacy policy',
+                      () => openPolicy(context, true),
+                    ),
+                    _setting(
+                      Icons.description_outlined,
+                      'Terms of service',
+                      () => openPolicy(context, false),
+                    ),
+                  ],
                 ),
-                _setting(
-                  Icons.shopping_bag_outlined,
-                  'Shopping cart',
-                  () => showCart(context, store),
-                ),
-                _setting(
-                  Icons.support_agent_outlined,
-                  'Contact & support',
-                  () => openSupport(context, store),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 9),
-          Card(
-            child: Column(
-              children: [
-                SwitchListTile(
-                  secondary: const Icon(Icons.dark_mode_outlined),
-                  title: const Text('Dark appearance'),
-                  value: store.dark,
-                  onChanged: store.setDark,
-                ),
-                _setting(
-                  Icons.privacy_tip_outlined,
-                  'Privacy policy',
-                  () => openPolicy(context, true),
-                ),
-                _setting(
-                  Icons.description_outlined,
-                  'Terms of service',
-                  () => openPolicy(context, false),
-                ),
-              ],
-            ),
-          ),
-          if (profile != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: OutlinedButton.icon(
-                onPressed: _busy ? null : _logout,
-                icon: const Icon(Icons.logout),
-                label: const Text('Log out'),
               ),
-            ),
-        ],
+              if (profile != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: OutlinedButton.icon(
+                    onPressed: _busy ? null : _logout,
+                    icon: const Icon(Icons.logout),
+                    label: const Text('Log out'),
+                  ),
+                ),
+            ],
+          ),
+        ),
       );
     },
   );

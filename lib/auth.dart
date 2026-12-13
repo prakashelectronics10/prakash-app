@@ -3,19 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'address.dart';
 import 'data.dart';
 import 'ui.dart';
 
-String indianMobile(String value) {
-  final digits = value.replaceAll(RegExp(r'\D'), '');
-  if (digits.length == 12 && digits.startsWith('91'))
-    return digits.substring(2);
-  if (digits.length == 11 && digits.startsWith('0')) return digits.substring(1);
-  return digits;
-}
-
-bool validMobile(String value) =>
-    RegExp(r'^[6-9][0-9]{9}$').hasMatch(indianMobile(value));
+export 'data.dart' show indianMobile, validMobile;
 
 class AuthPage extends StatefulWidget {
   const AuthPage({super.key, required this.store, required this.signup});
@@ -63,7 +55,11 @@ class _AuthPageState extends State<AuthPage> {
           ),
         ),
       );
-      if (verified == true && mounted) Navigator.of(context).pop();
+      if (verified != true || !mounted) return;
+      if (_signup && widget.store.address.isEmpty) {
+        await editAddress(context, widget.store, signup: true);
+      }
+      if (mounted) Navigator.of(context).pop();
     } catch (error) {
       if (mounted) setState(() => _error = errorText(error));
     } finally {
@@ -74,7 +70,10 @@ class _AuthPageState extends State<AuthPage> {
   @override
   Widget build(BuildContext context) => AuthLayout(
     title: _signup ? 'Create your account' : 'Welcome back',
-    description: 'Continue with your WhatsApp number.',
+    description: _signup
+        ? 'Verify your WhatsApp number to track orders and save your address.'
+        : 'We’ll send a six-digit code to your WhatsApp.',
+    step: _signup ? 1 : null,
     icon: _signup
         ? Icons.person_add_alt_1_outlined
         : Icons.lock_outline_rounded,
@@ -99,6 +98,7 @@ class _AuthPageState extends State<AuthPage> {
                         labelText: 'Full name',
                         prefixIcon: Icon(Icons.badge_outlined),
                       ),
+                      inputFormatters: [LengthLimitingTextInputFormatter(100)],
                       textCapitalization: TextCapitalization.words,
                       textInputAction: TextInputAction.next,
                       autofillHints: const [AutofillHints.name],
@@ -114,6 +114,7 @@ class _AuthPageState extends State<AuthPage> {
             decoration: const InputDecoration(
               labelText: 'WhatsApp number',
               prefixText: '+91  ',
+              prefixIcon: Icon(Icons.phone_outlined),
             ),
             keyboardType: TextInputType.phone,
             autofillHints: const [AutofillHints.telephoneNumberNational],
@@ -329,41 +330,30 @@ class _VerificationPageState extends State<VerificationPage> {
       child: AuthLayout(
         title: 'Verify your number',
         description: 'WhatsApp · +91 ${widget.phone}',
+        step: widget.name.isEmpty ? null : 2,
         icon: Icons.verified_user_outlined,
         child: Form(
           key: _form,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                status,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  status,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: _expired || _status == 'failed'
+                        ? Theme.of(context).colorScheme.error
+                        : Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
-              const SizedBox(height: 16),
-              TextFormField(
+              const SizedBox(height: 18),
+              _CodeField(
                 controller: _code,
                 enabled: !_busy && !_expired,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 25,
-                  letterSpacing: 11,
-                  fontWeight: FontWeight.w700,
-                ),
-                decoration: const InputDecoration(
-                  labelText: 'WhatsApp verification code',
-                  counterText: '',
-                ),
-                keyboardType: TextInputType.number,
-                autofillHints: const [AutofillHints.oneTimeCode],
-                inputFormatters: [
-                  FilteringTextInputFormatter.digitsOnly,
-                  LengthLimitingTextInputFormatter(6),
-                ],
-                validator: (value) =>
-                    (value ?? '').length == 6 ? null : 'Enter all six digits.',
-                onFieldSubmitted: (_) => _verify(),
+                onSubmit: _verify,
               ),
               if (_error != null) FormNotice(_error!),
               const SizedBox(height: 20),
@@ -404,9 +394,11 @@ class AuthLayout extends StatelessWidget {
     required this.description,
     required this.icon,
     required this.child,
+    this.step,
   });
   final String title;
   final String description;
+  final int? step;
   final IconData icon;
   final Widget child;
 
@@ -415,59 +407,147 @@ class AuthLayout extends StatelessWidget {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Prakash Electronics')),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 470),
-            child: ListView(
-              shrinkWrap: true,
-              padding: const EdgeInsets.fromLTRB(22, 20, 22, 36),
-              children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(19),
-                    ),
-                    child: SizedBox.square(
-                      dimension: 58,
-                      child: Icon(
-                        icon,
-                        color: theme.colorScheme.onPrimaryContainer,
-                        size: 28,
+      body: StoreBackdrop(
+        child: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
+                children: [
+                  if (step != null) SetupProgress(step: step!),
+                  Glass(
+                    radius: 26,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 24, 18, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Center(child: IconTile(icon, size: 56)),
+                          const SizedBox(height: 18),
+                          Text(
+                            title,
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.headlineSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -.65,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            description,
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 24),
+                          child,
+                        ],
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 22),
-                Text(
-                  title,
-                  style: theme.textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -.8,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  description,
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 25),
-                Card(
-                  margin: EdgeInsets.zero,
-                  child: Padding(
-                    padding: const EdgeInsets.all(18),
-                    child: child,
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+// A single native input keeps pasting, backspace and OTP autofill intact.
+class _CodeField extends StatelessWidget {
+  const _CodeField({
+    required this.controller,
+    required this.enabled,
+    required this.onSubmit,
+  });
+  final TextEditingController controller;
+  final bool enabled;
+  final VoidCallback onSubmit;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Stack(
+      children: [
+        Semantics(
+          label: 'WhatsApp verification code',
+          child: TextFormField(
+            controller: controller,
+            enabled: enabled,
+            autofocus: true,
+            textAlign: TextAlign.center,
+            showCursor: false,
+            cursorColor: Colors.transparent,
+            style: const TextStyle(
+              color: Colors.transparent,
+              fontSize: 16,
+              height: 1,
+            ),
+            decoration: const InputDecoration(
+              filled: false,
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              contentPadding: EdgeInsets.symmetric(vertical: 19),
+            ),
+            keyboardType: TextInputType.number,
+            autofillHints: const [AutofillHints.oneTimeCode],
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(6),
+            ],
+            validator: (value) =>
+                (value ?? '').length == 6 ? null : 'Enter all six digits.',
+            onFieldSubmitted: (_) => onSubmit(),
+          ),
+        ),
+        IgnorePointer(
+          child: ExcludeSemantics(
+            child: ValueListenableBuilder(
+              valueListenable: controller,
+              builder: (_, value, _) => Row(
+                spacing: 6,
+                children: [
+                  for (var i = 0; i < 6; i++)
+                    Expanded(
+                      child: AnimatedContainer(
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 140),
+                        height: 54,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: scheme.surface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: enabled && i == value.text.length
+                                ? scheme.primary
+                                : scheme.outlineVariant,
+                            width: enabled && i == value.text.length ? 2 : 1,
+                          ),
+                        ),
+                        child: FittedBox(
+                          child: Text(
+                            i < value.text.length ? value.text[i] : '',
+                            style: const TextStyle(
+                              fontSize: 23,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

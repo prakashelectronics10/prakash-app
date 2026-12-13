@@ -1,11 +1,11 @@
 const privacySections = <(String, String)>[
   (
     "Information we collect",
-    "When you place an order, book a repair, contact the workshop, or use Pulse AI, you may provide your name, phone number, delivery address, pincode, landmark, message, and product or repair details. We may also receive basic technical information such as browser, device, session, and website usage data needed to operate and improve the service.",
+    "When you save an address to your account, place an order, book a repair, contact the workshop, or use Pulse AI, you may provide your name, phone number, delivery address, pincode, landmark, message, and product or repair details. We may also receive basic technical information such as browser, device, session, and website usage data needed to operate and improve the service.",
   ),
   (
     "How we use information",
-    "To process orders, confirm payments, arrange delivery, and show order status.\n\nTo respond to enquiries, repair bookings, product requests, and support messages.\n\nTo provide relevant Pulse AI answers and product suggestions.\n\nTo protect the website, prevent misuse, and improve performance and usability.",
+    "To reuse your saved address for deliveries and repair visits. You can edit it in Account. Guests can choose to remember an address on this device until sign-in.\n\nTo process orders, confirm payments, arrange delivery, and show order status.\n\nTo respond to enquiries, repair bookings, product requests, and support messages.\n\nTo provide relevant Pulse AI answers and product suggestions.\n\nTo protect the website, prevent misuse, and improve performance and usability.",
   ),
   (
     "Payments",
